@@ -86,6 +86,20 @@ Settings::Settings() {
       o.value(QStringLiteral("track_splitter_state")).toString().toLatin1());
   loaded.logSplitterState = QByteArray::fromBase64(
       o.value(QStringLiteral("log_splitter_state")).toString().toLatin1());
+  loaded.uiColorScheme =
+      o.value(QStringLiteral("ui_color_scheme")).toString().trimmed().toLower();
+  if (loaded.uiColorScheme != QLatin1String("light") &&
+      loaded.uiColorScheme != QLatin1String("dark")) {
+    loaded.uiColorScheme.clear();
+  }
+  loaded.uiStyle = o.value(QStringLiteral("ui_style")).toString().trimmed();
+  loaded.uiFontFamily =
+      o.value(QStringLiteral("ui_font_family")).toString().trimmed();
+  loaded.uiFontPointSize =
+      o.value(QStringLiteral("ui_font_point_size")).toInt(0);
+  if (loaded.uiFontPointSize < 6 || loaded.uiFontPointSize > 48) {
+    loaded.uiFontPointSize = 0;
+  }
   loaded.dataDir = o.value(QStringLiteral("data_dir")).toString();
   loaded.database = o.value(QStringLiteral("database")).toString();
   if (loaded.dataDir.isEmpty()) {
@@ -195,6 +209,19 @@ void Settings::saveLocked() {
   if (!cfg_.logSplitterState.isEmpty()) {
     o.insert(QStringLiteral("log_splitter_state"),
              QString::fromLatin1(cfg_.logSplitterState.toBase64()));
+  }
+  if (cfg_.uiColorScheme == QLatin1String("light") ||
+      cfg_.uiColorScheme == QLatin1String("dark")) {
+    o.insert(QStringLiteral("ui_color_scheme"), cfg_.uiColorScheme);
+  }
+  if (!cfg_.uiStyle.isEmpty()) {
+    o.insert(QStringLiteral("ui_style"), cfg_.uiStyle);
+  }
+  if (!cfg_.uiFontFamily.isEmpty()) {
+    o.insert(QStringLiteral("ui_font_family"), cfg_.uiFontFamily);
+  }
+  if (cfg_.uiFontPointSize >= 6 && cfg_.uiFontPointSize <= 48) {
+    o.insert(QStringLiteral("ui_font_point_size"), cfg_.uiFontPointSize);
   }
   if (!cfg_.dataDir.isEmpty()) {
     o.insert(QStringLiteral("data_dir"), cfg_.dataDir);

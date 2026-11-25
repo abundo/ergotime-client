@@ -31,7 +31,7 @@ endif
 PKG_CONFIG_PATH := $(QT_PREFIX)/lib/pkgconfig
 export PKG_CONFIG_PATH
 
-SRC := src/main.cpp src/settings.cpp src/store.cpp src/idle.cpp src/tracker.cpp src/sync.cpp src/dialogs.cpp src/session.cpp src/mainwindow.cpp src/version.cpp
+SRC := src/main.cpp src/appearance.cpp src/settings.cpp src/store.cpp src/idle.cpp src/tracker.cpp src/sync.cpp src/dialogs.cpp src/session.cpp src/mainwindow.cpp src/version.cpp
 VERSION_CPP := build/version.cpp
 MOC_SRC := build/moc_mainwindow.cpp build/moc_tracker.cpp build/moc_engine.cpp build/moc_session.cpp
 UI_HEADERS := build/ui_mainwindow.h build/ui_settingsdialog.h build/ui_reportdialog.h

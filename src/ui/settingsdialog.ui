@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>520</width>
-    <height>360</height>
+    <height>420</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -105,6 +105,93 @@
         <widget class="QLineEdit" name="dataDirEdit">
          <property name="readOnly">
           <bool>true</bool>
+         </property>
+        </widget>
+       </item>
+      </layout>
+     </widget>
+     <widget class="QWidget" name="appearanceTab">
+      <attribute name="title">
+       <string>Appearance</string>
+      </attribute>
+      <layout class="QFormLayout" name="appearanceForm">
+       <item row="0" column="0">
+        <widget class="QLabel" name="themeLabel">
+         <property name="text">
+          <string>Theme</string>
+         </property>
+         <property name="buddy">
+          <cstring>themeCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="0" column="1">
+        <widget class="QComboBox" name="themeCombo">
+         <property name="toolTip">
+          <string>Light, dark, or the desktop color scheme</string>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="0">
+        <widget class="QLabel" name="styleLabel">
+         <property name="text">
+          <string>Style</string>
+         </property>
+         <property name="buddy">
+          <cstring>styleCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="1" column="1">
+        <widget class="QComboBox" name="styleCombo">
+         <property name="toolTip">
+          <string>System uses the desktop style. Fusion draws both light and dark.</string>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="0">
+        <widget class="QLabel" name="fontLabel">
+         <property name="text">
+          <string>Font</string>
+         </property>
+         <property name="buddy">
+          <cstring>fontCombo</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="2" column="1">
+        <widget class="QFontComboBox" name="fontCombo"/>
+       </item>
+       <item row="3" column="0">
+        <widget class="QLabel" name="fontSizeLabel">
+         <property name="text">
+          <string>Font size</string>
+         </property>
+         <property name="buddy">
+          <cstring>fontSizeSpin</cstring>
+         </property>
+        </widget>
+       </item>
+       <item row="3" column="1">
+        <widget class="QSpinBox" name="fontSizeSpin">
+         <property name="suffix">
+          <string> pt</string>
+         </property>
+         <property name="minimum">
+          <number>6</number>
+         </property>
+         <property name="maximum">
+          <number>48</number>
+         </property>
+        </widget>
+       </item>
+       <item row="4" column="1">
+        <widget class="QCheckBox" name="systemFontCheck">
+         <property name="toolTip">
+          <string>Use the desktop typeface and size. The log stays monospace at the same size.</string>
+         </property>
+         <property name="text">
+          <string>System font</string>
          </property>
         </widget>
        </item>

@@ -1,5 +1,6 @@
 #include "mainwindow.hpp"
 
+#include "appearance.hpp"
 #include "dialogs.hpp"
 #include "session.hpp"
 #include "ui_mainwindow.h"
@@ -324,7 +325,7 @@ void MainWindow::buildUi() {
   logTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
   logTable_->verticalHeader()->setSectionResizeMode(
       QHeaderView::ResizeToContents);
-  logTable_->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+  refreshAppearance();
   auto *copyLog = new QShortcut(QKeySequence::Copy, logTable_);
   copyLog->setContext(Qt::WidgetWithChildrenShortcut);
   connect(copyLog, &QShortcut::activated, this, &MainWindow::copyLogSelection);
@@ -338,7 +339,11 @@ void MainWindow::buildUi() {
   connect(form.actionSyncNow, &QAction::triggered, this, &MainWindow::syncNow);
   connect(form.actionQuit, &QAction::triggered, this, &MainWindow::quitApp);
   connect(form.actionSettings, &QAction::triggered, this, [this] {
-    auto updated = showSettingsDialog(this, settings_.get());
+    auto updated =
+        showSettingsDialog(this, settings_.get(), [this](const Config &draft) {
+          applyAppearance(draft);
+          refreshAppearance();
+        });
     if (!updated) {
       return;
     }
@@ -349,6 +354,8 @@ void MainWindow::buildUi() {
                             QString::fromUtf8(ex.what()));
       return;
     }
+    applyAppearance(*updated);
+    refreshAppearance();
     tracker_.setIdleTimeoutMs(updated->idleTimeoutMs());
     engine_.restartPeriodic();
     qInfo() << "Settings saved";
@@ -515,6 +522,20 @@ void MainWindow::buildUi() {
               pushDraft();
             }
           });
+  refreshAppearance();
+}
+
+void MainWindow::refreshAppearance() {
+  QFont logFont = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+  if (const int points = QApplication::font().pointSize(); points > 0) {
+    logFont.setPointSize(points);
+  }
+  logTable_->setFont(logFont);
+  refitCommentRowHeights(comment_);
+  table_->resizeRowsToContents();
+  logTable_->resizeRowsToContents();
+  customers_->doItemsLayout();
+  rebuildTray();
 }
 
 void MainWindow::closeEvent(QCloseEvent *event) {

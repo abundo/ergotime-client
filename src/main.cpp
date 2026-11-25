@@ -1,10 +1,9 @@
-#include "groupboxstyle.hpp"
+#include "appearance.hpp"
 #include "mainwindow.hpp"
 
 #include "version.hpp"
 
 #include <QApplication>
-#include <QStyleFactory>
 
 #include <exception>
 #include <iostream>
@@ -17,13 +16,11 @@ int main(int argc, char *argv[]) {
   QApplication::setOrganizationDomain(QStringLiteral("abundo.se"));
   QApplication::setDesktopFileName(QStringLiteral("ergotime"));
   QApplication::setQuitOnLastWindowClosed(false);
-  // Own a new base style. setStyle deletes the style it replaces.
-  const QString styleKey = app.style()->objectName();
-  app.setStyle(new GroupBoxTitleStyle(QStyleFactory::create(styleKey)));
   installLogSink();
 
   try {
     Settings settings;
+    applyAppearance(settings.get());
     const Config cfg = settings.get();
     qInfo() << "config" << cfg.configPath << "db" << cfg.database;
     Store store(cfg.database);

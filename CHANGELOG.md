@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Added
 
+- Settings has an Appearance tab. Theme is the desktop scheme, light, or dark. Style is the desktop style or another Qt style such as Fusion. Font and size follow the desktop until changed. The log stays monospace and uses that size. The choice is saved in `config.json`.
 - Shutting down, logging out, or suspending the computer saves the running report, including the comment on screen, and the client exits. That exit does not wait for a server sync, so the computer is not held up. The saved report syncs the next time the client runs with auto sync on.
 
 ### Changed

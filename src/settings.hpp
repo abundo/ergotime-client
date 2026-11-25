@@ -23,6 +23,12 @@ struct Config {
   QByteArray splitterState;
   QByteArray trackSplitterState;
   QByteArray logSplitterState;
+  // Empty strings follow the desktop. Point size 0 keeps the desktop size.
+  // "light" and "dark" are the only color schemes stored.
+  QString uiColorScheme;
+  QString uiStyle;
+  QString uiFontFamily;
+  int uiFontPointSize = 0;
   QString dataDir;
   QString database;
   QString configPath;

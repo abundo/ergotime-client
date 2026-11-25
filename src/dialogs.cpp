@@ -1,9 +1,11 @@
 #include "dialogs.hpp"
 
+#include "appearance.hpp"
 #include "ui_reportdialog.h"
 #include "ui_settingsdialog.h"
 #include "version.hpp"
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDateTimeEdit>
@@ -11,6 +13,8 @@
 #include <QDialogButtonBox>
 #include <QEvent>
 #include <QFocusEvent>
+#include <QFont>
+#include <QFontComboBox>
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QLabel>
@@ -22,6 +26,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStringList>
+#include <QStyleFactory>
 #include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QTextDocument>
@@ -445,10 +450,8 @@ void configureProjectCommentTable(QTableWidget *table) {
         0, QHeaderView::ResizeToContents);
     table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
   }
-  const int oneLine = commentRowHeight(table->fontMetrics(), QString());
-  table->verticalHeader()->setMinimumSectionSize(oneLine);
-  table->verticalHeader()->setDefaultSectionSize(oneLine);
   table->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
+  refitCommentRowHeights(table);
   QObject::connect(table, &QTableWidget::itemChanged, table,
                    [table](QTableWidgetItem *item) {
                      if (item == nullptr || item->column() != 1) {
@@ -460,14 +463,103 @@ void configureProjectCommentTable(QTableWidget *table) {
                    });
 }
 
-std::optional<Config> showSettingsDialog(QWidget *parent, const Config &cfg) {
+void refitCommentRowHeights(QTableWidget *table) {
+  if (table == nullptr) {
+    return;
+  }
+  const int oneLine = commentRowHeight(table->fontMetrics(), QString());
+  table->verticalHeader()->setMinimumSectionSize(oneLine);
+  table->verticalHeader()->setDefaultSectionSize(oneLine);
+  for (int row = 0; row < table->rowCount(); ++row) {
+    QString text;
+    if (const auto *item = table->item(row, 1)) {
+      text = item->text();
+    }
+    table->setRowHeight(row, commentRowHeight(table->fontMetrics(), text));
+  }
+}
+
+std::optional<Config>
+showSettingsDialog(QWidget *parent, const Config &cfg,
+                   const std::function<void(const Config &)> &preview) {
   QDialog dlg(parent);
   Ui::SettingsDialog ui;
   ui.setupUi(&dlg);
   // The form's geometry marks the dialog as already placed. Clear that so
   // exec() centers it on the parent, then keep the designed size.
-  dlg.resize(520, 360);
+  dlg.resize(520, 420);
   dlg.setAttribute(Qt::WA_Moved, false);
+  ui.themeCombo->addItem(QStringLiteral("System"), QString());
+  ui.themeCombo->addItem(QStringLiteral("Light"), QStringLiteral("light"));
+  ui.themeCombo->addItem(QStringLiteral("Dark"), QStringLiteral("dark"));
+  const int themeIdx = ui.themeCombo->findData(cfg.uiColorScheme, Qt::UserRole,
+                                               Qt::MatchFixedString);
+  ui.themeCombo->setCurrentIndex(themeIdx >= 0 ? themeIdx : 0);
+
+  ui.styleCombo->addItem(QStringLiteral("System"), QString());
+  const QStringList styles = QStyleFactory::keys();
+  for (const QString &key : styles) {
+    ui.styleCombo->addItem(key, key);
+  }
+  int styleIdx = 0;
+  if (!cfg.uiStyle.isEmpty()) {
+    styleIdx = ui.styleCombo->findData(cfg.uiStyle, Qt::UserRole,
+                                       Qt::MatchFixedString);
+    if (styleIdx < 0) {
+      ui.styleCombo->addItem(cfg.uiStyle, cfg.uiStyle);
+      styleIdx = ui.styleCombo->count() - 1;
+    }
+  }
+  ui.styleCombo->setCurrentIndex(styleIdx);
+
+  const bool systemFont =
+      cfg.uiFontFamily.isEmpty() && cfg.uiFontPointSize <= 0;
+  QFont shown =
+      cfg.uiFontFamily.isEmpty() ? desktopFont() : QFont(cfg.uiFontFamily);
+  shown.setPointSize(cfg.uiFontPointSize > 0 ? cfg.uiFontPointSize
+                                             : desktopPointSize());
+  ui.fontCombo->setFontFilters(QFontComboBox::ScalableFonts);
+  ui.fontCombo->setCurrentFont(shown);
+  ui.fontSizeSpin->setValue(shown.pointSize() > 0 ? shown.pointSize()
+                                                  : desktopPointSize());
+  ui.systemFontCheck->setChecked(systemFont);
+  ui.fontCombo->setEnabled(!systemFont);
+  ui.fontSizeSpin->setEnabled(!systemFont);
+
+  bool appearanceTouched = false;
+  auto previewAppearance = [&] {
+    if (!preview) {
+      return;
+    }
+    appearanceTouched = true;
+    Config next = cfg;
+    next.uiColorScheme = ui.themeCombo->currentData().toString();
+    next.uiStyle = ui.styleCombo->currentData().toString();
+    if (ui.systemFontCheck->isChecked()) {
+      next.uiFontFamily.clear();
+      next.uiFontPointSize = 0;
+    } else {
+      next.uiFontFamily = ui.fontCombo->currentFont().family();
+      next.uiFontPointSize = ui.fontSizeSpin->value();
+    }
+    preview(next);
+  };
+  QObject::connect(ui.themeCombo,
+                   qOverload<int>(&QComboBox::currentIndexChanged), &dlg,
+                   previewAppearance);
+  QObject::connect(ui.styleCombo,
+                   qOverload<int>(&QComboBox::currentIndexChanged), &dlg,
+                   previewAppearance);
+  QObject::connect(ui.fontCombo, &QFontComboBox::currentFontChanged, &dlg,
+                   previewAppearance);
+  QObject::connect(ui.fontSizeSpin, qOverload<int>(&QSpinBox::valueChanged),
+                   &dlg, previewAppearance);
+  QObject::connect(ui.systemFontCheck, &QCheckBox::toggled, &dlg, [&](bool on) {
+    ui.fontCombo->setEnabled(!on);
+    ui.fontSizeSpin->setEnabled(!on);
+    previewAppearance();
+  });
+
   ui.versionEdit->setText(ergotimeVersion());
   ui.usernameEdit->setText(cfg.username);
   ui.passwordEdit->setText(cfg.password);
@@ -482,6 +574,9 @@ std::optional<Config> showSettingsDialog(QWidget *parent, const Config &cfg) {
   QObject::connect(ui.buttonBox, &QDialogButtonBox::rejected, &dlg,
                    &QDialog::reject);
   if (dlg.exec() != QDialog::Accepted) {
+    if (appearanceTouched && preview) {
+      preview(cfg);
+    }
     return std::nullopt;
   }
   Config out = cfg;
@@ -492,6 +587,15 @@ std::optional<Config> showSettingsDialog(QWidget *parent, const Config &cfg) {
   out.reportSyncIntervalSec = ui.reportSyncSpin->value();
   out.serverUrl = ui.serverEdit->text();
   out.networkTimeoutSec = ui.networkTimeoutSpin->value();
+  out.uiColorScheme = ui.themeCombo->currentData().toString();
+  out.uiStyle = ui.styleCombo->currentData().toString();
+  if (ui.systemFontCheck->isChecked()) {
+    out.uiFontFamily.clear();
+    out.uiFontPointSize = 0;
+  } else {
+    out.uiFontFamily = ui.fontCombo->currentFont().family();
+    out.uiFontPointSize = ui.fontSizeSpin->value();
+  }
   return out;
 }
 

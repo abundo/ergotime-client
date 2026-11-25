@@ -19,6 +19,7 @@ find_package(Qt6 6.12 QUIET COMPONENTS DBus)
 
 set(ERGOTIME_SOURCES
     src/main.cpp
+    src/appearance.cpp
     src/settings.cpp
     src/store.cpp
     src/idle.cpp

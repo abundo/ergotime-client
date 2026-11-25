@@ -47,6 +47,7 @@ protected:
 
 private:
   void buildUi();
+  void refreshAppearance();
   void refreshCatalog();
   // commentsFrom supplies the cell text. Otherwise a running report keeps
   // the text already on screen.

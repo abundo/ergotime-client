@@ -6,12 +6,20 @@
 
 #include <QWidget>
 
+#include <functional>
 #include <optional>
 
 class QTableWidget;
 
-// Returns nullopt when the user cancels.
-std::optional<Config> showSettingsDialog(QWidget *parent, const Config &cfg);
+// Returns nullopt when the user cancels. preview runs when the appearance
+// controls change, and again with the original config if the dialog is
+// cancelled after a preview.
+std::optional<Config>
+showSettingsDialog(QWidget *parent, const Config &cfg,
+                   const std::function<void(const Config &)> &preview = {});
+
+// Row heights follow the current font. Call this after the font changes.
+void refitCommentRowHeights(QTableWidget *table);
 
 // Returns true when a report was saved or deleted.
 bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
