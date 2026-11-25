@@ -77,11 +77,11 @@ The binary is `build/ergotime`. Idle time stays at zero on macOS.
 
 GitHub Actions (`.github/workflows/build.yml`) builds the three static binaries on every push to `main` and on pull requests:
 
-| Artifact                 | Runner                         |
-| ------------------------ | ------------------------------ |
-| `ergotime-linux-amd64`   | Ubuntu, Fedora container       |
-| `ergotime-windows-amd64` | Ubuntu, MinGW cross-compile    |
-| `ergotime-macos-arm64`   | `macos-latest` (Apple Silicon) |
+| Artifact                     | Runner                         |
+| ---------------------------- | ------------------------------ |
+| `ergotime-linux-amd64`       | Ubuntu, Fedora container       |
+| `ergotime-windows-amd64.exe` | Ubuntu, MinGW cross-compile    |
+| `ergotime-macos-aarch64`     | `macos-latest` (Apple Silicon) |
 
 A tag `v*` also publishes those files on a GitHub release. The first run compiles Qt from source and takes a long time. Later runs reuse the cached static prefix.
 

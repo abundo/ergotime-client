@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Changed
+
+- GitHub release assets are named `ergotime-linux-amd64`, `ergotime-windows-amd64.exe`, and `ergotime-macos-aarch64`.
+
 ## [1.1.0] - 2026-11-25
 
 ### Fixed

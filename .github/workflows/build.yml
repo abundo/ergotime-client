@@ -39,10 +39,13 @@ jobs:
           QT_ROOT: ${{ github.workspace }}/.qt-cache
         run: ./scripts/container-build-static.sh
 
+      - name: Name the release binary
+        run: mv build/ergotime-static build/ergotime-linux-amd64
+
       - uses: actions/upload-artifact@v4
         with:
           name: ergotime-linux-amd64
-          path: build/ergotime-static
+          path: build/ergotime-linux-amd64
           if-no-files-found: error
 
   windows:
@@ -74,14 +77,17 @@ jobs:
           QT_HOST_PATH: ${{ github.workspace }}/.qt-cache/${{ env.QT_VERSION }}/gcc_64
         run: ./scripts/container-build-windows.sh
 
+      - name: Name the release binary
+        run: mv build/ergotime.exe build/ergotime-windows-amd64.exe
+
       - uses: actions/upload-artifact@v4
         with:
           name: ergotime-windows-amd64
-          path: build/ergotime.exe
+          path: build/ergotime-windows-amd64.exe
           if-no-files-found: error
 
   macos:
-    name: macos arm64 static
+    name: macos aarch64 static
     runs-on: macos-latest
     timeout-minutes: 180
     steps:
@@ -108,10 +114,13 @@ jobs:
             -DQT_STATIC_PREFIX="$QT_STATIC_PREFIX"
           cmake --build build --parallel
 
+      - name: Name the release binary
+        run: mv build/ergotime build/ergotime-macos-aarch64
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ergotime-macos-arm64
-          path: build/ergotime
+          name: ergotime-macos-aarch64
+          path: build/ergotime-macos-aarch64
           if-no-files-found: error
 
   release:
@@ -132,6 +141,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*/* \
+          gh release create "${GITHUB_REF_NAME}" \
+            dist/ergotime-linux-amd64/ergotime-linux-amd64 \
+            dist/ergotime-windows-amd64/ergotime-windows-amd64.exe \
+            dist/ergotime-macos-aarch64/ergotime-macos-aarch64 \
             --title "${GITHUB_REF_NAME}" \
-            --notes "Static desktop builds for Linux x86_64, Windows x86_64, and macOS Apple Silicon. See CHANGELOG.md."
+            --notes "Static desktop builds: ergotime-linux-amd64, ergotime-windows-amd64.exe, and ergotime-macos-aarch64. See CHANGELOG.md."
