@@ -1,6 +1,7 @@
 #include "mainwindow.hpp"
 
 #include "dialogs.hpp"
+#include "session.hpp"
 #include "ui_mainwindow.h"
 #include "version.hpp"
 
@@ -23,6 +24,7 @@
 #include <QPixmap>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSessionManager>
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
@@ -32,6 +34,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <cstdlib>
 #include <thread>
 
 namespace {
@@ -184,6 +187,9 @@ MainWindow::MainWindow(Settings &settings, Store &store, Engine &engine,
         QStringLiteral("Idle: %1").arg(formatDurationHms(st.idleMs)));
   });
   connect(&tracker_, &Tracker::reportSaved, this, [this](const Report &) {
+    if (osEnding_) {
+      return;
+    }
     refreshReports();
     if (settings_.get().autoSync) {
       syncNow();
@@ -219,6 +225,17 @@ MainWindow::MainWindow(Settings &settings, Store &store, Engine &engine,
   dateEdit_->setDate(QDate::currentDate());
   refreshSyncStatus();
   setTrackerState(TrackerState::Inactive);
+  session_ = new SessionEvents(this);
+  connect(
+      session_, &SessionEvents::ending, this, [this] { endForOs(); },
+      Qt::DirectConnection);
+  connect(
+      qApp, &QGuiApplication::commitDataRequest, this,
+      [this](QSessionManager &manager) {
+        manager.setRestartHint(QSessionManager::RestartNever);
+        endForOs();
+      },
+      Qt::DirectConnection);
   show();
   engine_.startPeriodic();
   if (cfg.autoSync) {
@@ -514,6 +531,37 @@ void MainWindow::saveLayout() {
   settings_.saveWindowLayout(saveGeometry(), splitter_->saveState(),
                              trackSplitter_->saveState(),
                              logSplitter_->saveState());
+}
+
+void MainWindow::endForOs() {
+  if (osEnding_) {
+    return;
+  }
+  osEnding_ = true;
+  quitting_ = true;
+  qInfo() << "OS shutdown or suspend: saving the running report and exiting";
+  try {
+    commitOpenCommentEditor(comment_);
+    pushDraft();
+    if (tracker_.state() == TrackerState::Active && startEdit_ != nullptr) {
+      const QDateTime start = floorMinute(startEdit_->dateTime());
+      const QDateTime now = wholeSecond(QDateTime::currentDateTime());
+      if (start.isValid() && start <= now) {
+        tracker_.setStart(start);
+      }
+    }
+    tracker_.stop();
+    saveLayout();
+  } catch (const std::exception &ex) {
+    qWarning() << "OS shutdown save failed" << ex.what();
+  }
+  if (session_ != nullptr) {
+    session_->allowOsToProceed();
+  }
+  // quit() destroys the window after the event loop, and that waits out a
+  // sync already in progress. A network wait holds shutdown. The report is
+  // already committed, so leave without running destructors.
+  std::_Exit(0);
 }
 
 void MainWindow::appendLogLine(const QString &time, const QString &level,

@@ -31,9 +31,9 @@ endif
 PKG_CONFIG_PATH := $(QT_PREFIX)/lib/pkgconfig
 export PKG_CONFIG_PATH
 
-SRC := src/main.cpp src/settings.cpp src/store.cpp src/idle.cpp src/tracker.cpp src/sync.cpp src/dialogs.cpp src/mainwindow.cpp src/version.cpp
+SRC := src/main.cpp src/settings.cpp src/store.cpp src/idle.cpp src/tracker.cpp src/sync.cpp src/dialogs.cpp src/session.cpp src/mainwindow.cpp src/version.cpp
 VERSION_CPP := build/version.cpp
-MOC_SRC := build/moc_mainwindow.cpp build/moc_tracker.cpp build/moc_engine.cpp
+MOC_SRC := build/moc_mainwindow.cpp build/moc_tracker.cpp build/moc_engine.cpp build/moc_session.cpp
 UI_HEADERS := build/ui_mainwindow.h build/ui_settingsdialog.h build/ui_reportdialog.h
 
 ifneq ($(wildcard $(QT_PREFIX)/lib/pkgconfig/Qt6Widgets.pc),)
@@ -68,6 +68,9 @@ build/moc_tracker.cpp: src/tracker.hpp | build
 build/moc_engine.cpp: src/sync.hpp | build
 	$(MOC) $(shell pkg-config --cflags Qt6Core) src/sync.hpp -o $@
 
+build/moc_session.cpp: src/session.hpp | build
+	$(MOC) $(shell pkg-config --cflags Qt6Core) src/session.hpp -o $@
+
 build/static_plugins.cpp: $(QT_STATIC_PREFIX)/lib/libQt6Core.a scripts/qt-static.py | build
 	python3 scripts/qt-static.py plugins $(QT_STATIC_PREFIX) $@
 
@@ -75,6 +78,7 @@ build/ergotime-static: $(SRC) build/static_plugins.cpp $(VERSION_CPP) $(UI_HEADE
 	$(STATIC_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_STATIC_PREFIX)) src/mainwindow.hpp -o build/moc_mainwindow.cpp
 	$(STATIC_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_STATIC_PREFIX)) src/tracker.hpp -o build/moc_tracker.cpp
 	$(STATIC_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_STATIC_PREFIX)) src/sync.hpp -o build/moc_engine.cpp
+	$(STATIC_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_STATIC_PREFIX)) src/session.hpp -o build/moc_session.cpp
 	@python3 scripts/qt-static.py ldflags $(QT_STATIC_PREFIX) >/dev/null
 	$(CXX) $(shell python3 scripts/qt-static.py cflags $(QT_STATIC_PREFIX)) -Isrc -Ibuild -o $@ \
 		$(SRC) $(MOC_SRC) $(VERSION_CPP) build/static_plugins.cpp \
@@ -90,6 +94,7 @@ build/ergotime.exe: $(SRC) build/windows_plugins.cpp $(VERSION_CPP) $(UI_HEADERS
 	$(WIN_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_WINDOWS_PREFIX)) src/mainwindow.hpp -o build/moc_mainwindow.cpp
 	$(WIN_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_WINDOWS_PREFIX)) src/tracker.hpp -o build/moc_tracker.cpp
 	$(WIN_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_WINDOWS_PREFIX)) src/sync.hpp -o build/moc_engine.cpp
+	$(WIN_MOC) $(shell python3 scripts/qt-static.py mocflags $(QT_WINDOWS_PREFIX)) src/session.hpp -o build/moc_session.cpp
 	@NM=$(MINGW_NM) python3 scripts/qt-static.py ldflags $(QT_WINDOWS_PREFIX) >/dev/null
 	$(MINGW_CXX) $(shell python3 scripts/qt-static.py cflags $(QT_WINDOWS_PREFIX)) -Isrc -Ibuild -o $@ \
 		$(SRC) $(MOC_SRC) $(VERSION_CPP) build/windows_plugins.cpp \

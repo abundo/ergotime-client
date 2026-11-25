@@ -23,6 +23,7 @@ class QMenu;
 class QPushButton;
 class QSplitter;
 class QTableWidget;
+class SessionEvents;
 
 // Sends Qt log messages to the log pane. Call once, before the first qInfo.
 void installLogSink();
@@ -62,6 +63,9 @@ private:
   void refreshSyncStatus();
   void rebuildTray();
   void saveLayout();
+  // OS shutdown, logout, or suspend. Saves the running report and exits
+  // without waiting for a server sync, so the OS is not held up.
+  void endForOs();
   void appendLogLine(const QString &time, const QString &level,
                      const QString &text);
   void copyLogSelection();
@@ -98,7 +102,9 @@ private:
 
   std::mutex workersMu_;
   std::vector<std::thread> workers_;
+  SessionEvents *session_ = nullptr;
   bool quitting_ = false;
+  bool osEnding_ = false;
   bool listsLocked_ = false;
   qint64 lockedCust_ = 0;
   qint64 lockedProj_ = 0;

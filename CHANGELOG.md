@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- Shutting down, logging out, or suspending the computer saves the running report, including the comment on screen, and the client exits. That exit does not wait for a server sync, so the computer is not held up. The saved report syncs the next time the client runs with auto sync on.
+
 ### Changed
 
 - GitHub release assets are named `ergotime-linux-amd64`, `ergotime-windows-amd64.exe`, and `ergotime-macos-aarch64`.

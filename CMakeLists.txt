@@ -25,6 +25,7 @@ set(ERGOTIME_SOURCES
     src/tracker.cpp
     src/sync.cpp
     src/dialogs.cpp
+    src/session.cpp
     src/mainwindow.cpp
     src/version.cpp
     src/ui/mainwindow.ui
@@ -61,6 +62,9 @@ endif()
 
 if(WIN32)
     target_link_libraries(ergotime PRIVATE user32)
+endif()
+if(APPLE)
+    target_link_libraries(ergotime PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
 
 get_target_property(_qtcore_type Qt6::Core TYPE)
