@@ -3,7 +3,6 @@
 #include "appearance.hpp"
 #include "ui_reportdialog.h"
 #include "ui_settingsdialog.h"
-#include "version.hpp"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -560,7 +559,6 @@ showSettingsDialog(QWidget *parent, const Config &cfg,
     previewAppearance();
   });
 
-  ui.versionEdit->setText(ergotimeVersion());
   ui.usernameEdit->setText(cfg.username);
   ui.passwordEdit->setText(cfg.password);
   ui.idleSpin->setValue(cfg.idleTimeoutSec);
