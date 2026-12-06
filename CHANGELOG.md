@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-06
+
 ### Added
 
 - Settings has an Appearance tab. Theme is the desktop scheme, light, or dark. Style is the desktop style or another Qt style such as Fusion. Font and size follow the desktop until changed. The log stays monospace and uses that size. The choice is saved in `config.json`.
