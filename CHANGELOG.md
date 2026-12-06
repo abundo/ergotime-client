@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- A tag build was stamped `1.2.0+<sha>.dirty` because the Qt cache lived in the checkout. The window title showed that string, and the client used `~/.ergotime2-dev`. A clean tag build is `1.2.0` and uses `~/.ergotime2`.
 - One report the server rejects no longer blocks the rest of the sync. The other reports are sent on their own, and a pull still runs. A dropped connection does not do that: the push stops and the pull waits, so a request still in flight is not sent twice.
 - A report changed on the server since this client last stored it is not written over. The server keeps its copy. Saving the report again sends the local copy. The same body sent again, after a lost reply, is accepted and does not become a second edit.
 - A report whose project is no longer on this computer is left unpushed. It is not stored under another project's id, and it does not stop the other reports from syncing.

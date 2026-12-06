@@ -42,6 +42,10 @@ jobs:
       - name: Name the release binary
         run: mv build/ergotime-static build/ergotime-linux-amd64
 
+      - name: Require a release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./scripts/check-release-version.sh build/version.cpp
+
       - uses: actions/upload-artifact@v4
         with:
           name: ergotime-linux-amd64
@@ -80,6 +84,10 @@ jobs:
       - name: Name the release binary
         run: mv build/ergotime.exe build/ergotime-windows-amd64.exe
 
+      - name: Require a release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./scripts/check-release-version.sh build/version.cpp
+
       - uses: actions/upload-artifact@v4
         with:
           name: ergotime-windows-amd64
@@ -116,6 +124,10 @@ jobs:
 
       - name: Name the release binary
         run: mv build/ergotime build/ergotime-macos-aarch64
+
+      - name: Require a release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ./scripts/check-release-version.sh build/generated/version.cpp
 
       - uses: actions/upload-artifact@v4
         with:
