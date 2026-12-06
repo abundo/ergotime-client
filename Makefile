@@ -1,8 +1,8 @@
 # Dynamic build when CMake is not installed. Prefer CMakeLists.txt.
 # `make static` links Qt archives from $(QT_STATIC_PREFIX).
-QT_PREFIX ?= $(HOME)/Qt/6.12.0/gcc_64
-QT_STATIC_PREFIX ?= $(HOME)/Qt/static/6.12.0
-QT_WINDOWS_PREFIX ?= $(HOME)/Qt/static/6.12.0-mingw
+QT_PREFIX ?= $(HOME)/Qt/6.12.1/gcc_64
+QT_STATIC_PREFIX ?= $(HOME)/Qt/static/6.12.1
+QT_WINDOWS_PREFIX ?= $(HOME)/Qt/static/6.12.1-mingw
 QT_HOST_PATH ?= $(QT_PREFIX)
 
 USER_CXX := $(HOME)/.local/opt/gcc-user/usr/bin/g++
@@ -20,6 +20,9 @@ ifeq ($(wildcard $(STATIC_MOC)),)
 STATIC_MOC := $(MOC)
 endif
 WIN_MOC := $(QT_HOST_PATH)/libexec/moc
+ifeq ($(wildcard $(WIN_MOC)),)
+WIN_MOC := $(QT_STATIC_PREFIX)/libexec/moc
+endif
 UIC := $(QT_HOST_PATH)/libexec/uic
 ifeq ($(wildcard $(UIC)),)
 UIC := $(QT_PREFIX)/libexec/uic

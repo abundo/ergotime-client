@@ -7,13 +7,13 @@
 #   ./scripts/container-build-static.sh build
 #
 # CONTAINER_ENGINE=podman|docker   (podman is preferred)
-# QT_VERSION=6.12.0  QT_ROOT=$HOME/Qt  JOBS=N
+# QT_VERSION=6.12.1  QT_ROOT=$HOME/Qt  JOBS=N
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ACTION="${1:-all}"
-QT_VERSION="${QT_VERSION:-6.12.0}"
+QT_VERSION="${QT_VERSION:-6.12.1}"
 QT_ROOT="${QT_ROOT:-$HOME/Qt}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 IMAGE="${IMAGE:-localhost/ergotime-cpp-static:${QT_VERSION}}"

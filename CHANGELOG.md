@@ -14,9 +14,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Fixed
 
 - Creating a report stores it for the signed-in user. New reports were saved as user 1, so they stayed off the monthly report when that account was not user 1.
+- The Windows container build uses host tools from the static Linux Qt prefix when the desktop kit is not installed.
+- Windows builds include `QDebug` where log lines are written, so `qInfo` compiles against Qt's lean headers.
 
 ### Changed
 
+- Linux, Windows, and macOS build against Qt 6.12.1.
 - Settings no longer shows the version. The main window title already includes it.
 - GitHub release assets are named `ergotime-linux-amd64`, `ergotime-windows-amd64.exe`, and `ergotime-macos-aarch64`.
 

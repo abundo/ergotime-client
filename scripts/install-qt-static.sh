@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-QT_VERSION="${QT_VERSION:-6.12.0}"
+QT_VERSION="${QT_VERSION:-6.12.1}"
 QT_ROOT="${QT_ROOT:-$HOME/Qt}"
 PREFIX="${QT_STATIC_PREFIX:-$QT_ROOT/static/$QT_VERSION}"
 SRC="${QT_SRC:-$QT_ROOT/src/qtbase-everywhere-src-$QT_VERSION}"

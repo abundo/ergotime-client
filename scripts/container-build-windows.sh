@@ -2,8 +2,10 @@
 # Cross-compile a static Windows .exe from Linux inside podman or docker.
 #
 # The image holds the MinGW toolchain. Qt for Windows is built from the same
-# 6.12.0 qtbase sources as the Linux static kit, with the Linux desktop kit
-# mounted as QT_HOST_PATH so moc/rcc/uic do not have to be cross-compiled.
+# 6.12.1 qtbase sources as the Linux static kit. Host moc/rcc/uic come from the
+# Linux desktop kit when it is installed, and otherwise from the static Linux
+# prefix that `make static-container` installs. Those tools are not
+# cross-compiled.
 # Official aqt Windows kits are shared libraries, and the MSVC kit does not
 # link on Linux. miqt-docker's win64 Qt 6.8 image is a Go build of an older Qt.
 #
@@ -11,15 +13,25 @@
 #   ./scripts/container-build-windows.sh install-qt
 #   ./scripts/container-build-windows.sh build
 #
-# Requires $QT_ROOT/6.12.0/gcc_64 (the dynamic Linux kit) for host tools.
+# Host tools: $QT_ROOT/6.12.1/gcc_64, or $QT_ROOT/static/6.12.1.
+# Override with QT_HOST_PATH.
 
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ACTION="${1:-all}"
-QT_VERSION="${QT_VERSION:-6.12.0}"
+QT_VERSION="${QT_VERSION:-6.12.1}"
 QT_ROOT="${QT_ROOT:-$HOME/Qt}"
-HOST_QT="${QT_HOST_PATH:-$QT_ROOT/$QT_VERSION/gcc_64}"
+DESKTOP_QT="$QT_ROOT/$QT_VERSION/gcc_64"
+STATIC_QT="$QT_ROOT/static/$QT_VERSION"
+if [[ -z "${QT_HOST_PATH:-}" ]]; then
+  if [[ -x "$DESKTOP_QT/libexec/moc" ]]; then
+    QT_HOST_PATH="$DESKTOP_QT"
+  elif [[ -x "$STATIC_QT/libexec/moc" ]]; then
+    QT_HOST_PATH="$STATIC_QT"
+  fi
+fi
+HOST_QT="${QT_HOST_PATH:-}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 IMAGE="${IMAGE:-localhost/ergotime-cpp-mingw:${QT_VERSION}}"
 PREFIX_REL="static/${QT_VERSION}-mingw"
@@ -56,10 +68,28 @@ case "$ACTION" in
 esac
 
 if [[ ! -x "$HOST_QT/libexec/moc" ]]; then
-  echo "error: Linux Qt host tools not found at $HOST_QT/libexec/moc" >&2
-  echo "       install the 6.12 desktop kit first; the Windows build uses it for moc" >&2
+  echo "error: Linux Qt host tools not found" >&2
+  echo "       looked for moc in:" >&2
+  echo "         $DESKTOP_QT/libexec/moc" >&2
+  echo "         $STATIC_QT/libexec/moc" >&2
+  echo "       run 'make static-container' first, or set QT_HOST_PATH" >&2
   exit 1
 fi
+
+# The Qt tree is already mounted at /qt. A host prefix inside it is used
+# through that mount. Anything else is mounted at /qt-host.
+host_real="$(realpath "$HOST_QT")"
+root_real="$(realpath "$QT_ROOT")"
+case "$host_real" in
+  "$root_real"/*)
+    HOST_QT_CONTAINER="/qt/${host_real#"$root_real"/}"
+    HOST_MOUNT=()
+    ;;
+  *)
+    HOST_QT_CONTAINER="/qt-host"
+    HOST_MOUNT=(-v "$HOST_QT:/qt-host:Z")
+    ;;
+esac
 
 echo "==> container Windows static cross-build"
 echo "    engine   : $ENGINE"
@@ -78,16 +108,16 @@ RUN=(
   -i
   -e "QT_VERSION=$QT_VERSION"
   -e "QT_ROOT=/qt"
-  -e "QT_HOST_PATH=/qt-host"
+  -e "QT_HOST_PATH=$HOST_QT_CONTAINER"
   -e "QT_WINDOWS_PREFIX=/qt/$PREFIX_REL"
   -e "JOBS=$JOBS"
   -e "HOME=/tmp/home"
   -e "ACTION=$ACTION"
   -v "$ROOT:/src:Z"
   -v "$QT_ROOT:/qt:Z"
-  -v "$HOST_QT:/qt-host:Z"
   -w /src
 )
+RUN+=("${HOST_MOUNT[@]}")
 if [[ "$ENGINE" == "podman" ]]; then
   RUN+=(--userns=keep-id --security-opt label=disable)
 else

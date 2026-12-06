@@ -14,6 +14,7 @@
 #include <QCloseEvent>
 #include <QDateEdit>
 #include <QDateTimeEdit>
+#include <QDebug>
 #include <QFontDatabase>
 #include <QHash>
 #include <QHeaderView>

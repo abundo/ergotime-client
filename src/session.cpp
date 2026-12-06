@@ -1,6 +1,7 @@
 #include "session.hpp"
 
 #include <QCoreApplication>
+#include <QDebug>
 #include <QSocketNotifier>
 
 #include <csignal>

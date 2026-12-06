@@ -9,7 +9,7 @@ set(CMAKE_AUTOUIC_SEARCH_PATHS "${CMAKE_SOURCE_DIR}/src/ui")
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 option(ERGOTIME_STATIC "Link a static Qt (qtbase built with BUILD_SHARED_LIBS=OFF)" OFF)
-set(QT_STATIC_PREFIX "$ENV{HOME}/Qt/static/6.12.0" CACHE PATH "Prefix from scripts/install-qt-static.sh")
+set(QT_STATIC_PREFIX "$ENV{HOME}/Qt/static/6.12.1" CACHE PATH "Prefix from scripts/install-qt-static.sh")
 if(ERGOTIME_STATIC)
     list(PREPEND CMAKE_PREFIX_PATH "${QT_STATIC_PREFIX}")
 endif()

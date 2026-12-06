@@ -1,5 +1,6 @@
 #include "sync.hpp"
 
+#include <QDebug>
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>

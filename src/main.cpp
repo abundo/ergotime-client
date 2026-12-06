@@ -4,6 +4,7 @@
 #include "version.hpp"
 
 #include <QApplication>
+#include <QDebug>
 
 #include <exception>
 #include <iostream>

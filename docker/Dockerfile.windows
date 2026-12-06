@@ -1,5 +1,6 @@
 # MinGW cross toolchain for a static Windows build of the C++ client.
-# The Linux Qt 6.12 kit is mounted at /qt-host and used only for moc/rcc/uic.
+# Linux Qt host tools (moc/rcc/uic) are mounted with the Qt tree.
+# The static Linux kit's tools link glib and pcre2.
 FROM docker.io/library/fedora:44
 
 RUN dnf install -y --setopt=install_weak_deps=False \
@@ -23,6 +24,10 @@ RUN dnf install -y --setopt=install_weak_deps=False \
         mingw64-gcc-c++ \
         mingw64-winpthreads \
         mingw64-zlib \
+        glib2 \
+        pcre2 \
+        pcre2-utf16 \
+        zlib \
     && dnf clean all
 
 WORKDIR /src

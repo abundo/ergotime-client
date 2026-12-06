@@ -18,7 +18,7 @@ development run does not open the release database. Release notes are in
 Install the Linux desktop kit (the `icu` archive is required):
 
 ```bash
-aqt install-qt linux desktop 6.12.0 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
+aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
 ```
 
 A static binary needs a qtbase built with SQLite bundled. On this machine that
@@ -29,27 +29,29 @@ make static-container
 ```
 
 The Windows `.exe` is a MinGW cross-compile from the same kind of container
-(`make static-windows-container`). macOS is built on a Mac. See `README.md`.
+(`make static-windows-container`). It uses the desktop kit's host tools when
+`~/Qt/6.12.1/gcc_64` exists, and otherwise the `moc` from the static Linux
+prefix. macOS is built on a Mac. See `README.md`.
 
 # Build and run
 
 Shared Qt, when CMake is installed:
 
 ```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.0/gcc_64"
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.1/gcc_64"
 cmake --build build
 ./build/ergotime
 ```
 
 Without CMake, `make` writes `build/ergotime` against
-`$HOME/Qt/6.12.0/gcc_64`. Override `QT_PREFIX` and `CXX`.
+`$HOME/Qt/6.12.1/gcc_64`. Override `QT_PREFIX` and `CXX`.
 
 ```bash
 make
 ./build/ergotime
 ```
 
-`make static` links `$HOME/Qt/static/6.12.0` into `build/ergotime-static`.
+`make static` links `$HOME/Qt/static/6.12.1` into `build/ergotime-static`.
 `ldd` on that binary should show system libraries only, not `libQt6` or ICU.
 
 # Interface forms

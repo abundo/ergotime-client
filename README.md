@@ -20,26 +20,26 @@ On Linux the Wayland backend covers KWin, Sway, Hyprland, niri, labwc, and river
 Qt 6.12, with Widgets, Sql, and Network. On Linux, DBus is used when Qt6 DBus is installed. CMake requires 6.12 or newer. Point every platform at the same 6.12 release:
 
 ```bash
-cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.0/gcc_64"
+cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.1/gcc_64"
 cmake --build build
 ./build/ergotime
 ```
 
-Use the same version on Windows (`msvc*_64`), macOS (`macos`), and Android. This tree does not download Qt. The newest published build is **6.12.0** (6.12.1 is not on the official download server yet).
+Use the same version on Windows (`msvc*_64`), macOS (`macos`), and Android. This tree pins Qt **6.12.1**. It does not download Qt.
 
-If CMake is not installed, `make` builds with `pkg-config` against `$HOME/Qt/6.12.0/gcc_64` (override `QT_PREFIX` and `CXX`). Output is `build/ergotime`. Linux desktop Qt 6.12.0 can be installed with:
+If CMake is not installed, `make` builds with `pkg-config` against `$HOME/Qt/6.12.1/gcc_64` (override `QT_PREFIX` and `CXX`). Output is `build/ergotime`. Linux desktop Qt 6.12.1 can be installed with:
 
 ```bash
-aqt install-qt linux desktop 6.12.0 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
+aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
 ```
 
 The `icu` archive is required. That kit is linked against ICU 73 (`libicu*.so.73`), which is not part of `qtbase`.
 
 ## Static binary
 
-`make` produces `build/ergotime`, which loads Qt from `$HOME/Qt/6.12.0/gcc_64/lib`. A static binary links the Qt archives into `build/ergotime-static` and does not depend on `libQt6*.so` or ICU. X11, OpenGL, fonts, D-Bus, and OpenSSL stay shared system libraries, because a fully static GUI executable cannot talk to the host display.
+`make` produces `build/ergotime`, which loads Qt from `$HOME/Qt/6.12.1/gcc_64/lib`. A static binary links the Qt archives into `build/ergotime-static` and does not depend on `libQt6*.so` or ICU. X11, OpenGL, fonts, D-Bus, and OpenSSL stay shared system libraries, because a fully static GUI executable cannot talk to the host display.
 
-Official Qt downloads do not ship those archives. `scripts/install-qt-static.sh` builds qtbase 6.12.0 with SQLite included and installs it to `$HOME/Qt/static/6.12.0`. That needs CMake and the X11 development packages. Podman (or Docker) provides them:
+Official Qt downloads do not ship those archives. `scripts/install-qt-static.sh` builds qtbase 6.12.1 with SQLite included and installs it to `$HOME/Qt/static/6.12.1`. That needs CMake and the X11 development packages. Podman (or Docker) provides them:
 
 ```bash
 make static-container    # image + static Qt + build/ergotime-static
@@ -52,7 +52,7 @@ make static              # rebuild the binary once the static Qt exists
 
 ## Windows cross-compile
 
-A container is the way to cross-compile the Windows binary from Linux. The image holds the MinGW toolchain and a static Qt built with that compiler. The Linux 6.12 kit supplies `moc`. The result is `build/ergotime.exe`, linked against `$HOME/Qt/static/6.12.0-mingw`, and it still uses Windows system DLLs such as `USER32` and `OPENGL32`.
+A container is the way to cross-compile the Windows binary from Linux. The image holds the MinGW toolchain and a static Qt built with that compiler. Host `moc`, `rcc`, and `uic` come from `$HOME/Qt/6.12.1/gcc_64` when that desktop kit is installed, and otherwise from the static Linux prefix `$HOME/Qt/static/6.12.1` produced by `make static-container`. The result is `build/ergotime.exe`, linked against `$HOME/Qt/static/6.12.1-mingw`, and it still uses Windows system DLLs such as `USER32` and `OPENGL32`.
 
 ```bash
 make static-windows-container
@@ -62,12 +62,12 @@ The aqt Windows kits are shared libraries, and the MSVC kit does not run on Linu
 
 ## macOS static build
 
-Build on a Mac with CMake 3.25+, Ninja, and the Xcode command-line tools. `scripts/install-qt-static.sh` builds a static qtbase (Cocoa, SecureTransport, no frameworks) into `$HOME/Qt/static/6.12.0`:
+Build on a Mac with CMake 3.25+, Ninja, and the Xcode command-line tools. `scripts/install-qt-static.sh` builds a static qtbase (Cocoa, SecureTransport, no frameworks) into `$HOME/Qt/static/6.12.1`:
 
 ```bash
 ./scripts/install-qt-static.sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DERGOTIME_STATIC=ON \
-  -DQT_STATIC_PREFIX="$HOME/Qt/static/6.12.0"
+  -DQT_STATIC_PREFIX="$HOME/Qt/static/6.12.1"
 cmake --build build
 ```
 
