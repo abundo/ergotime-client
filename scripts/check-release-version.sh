@@ -19,6 +19,7 @@ want=${ref#refs/tags/v}
 got=$(sed -n 's/^const char version\[\] = "\(.*\)";/\1/p' "$file")
 if [ "$got" != "$want" ]; then
   echo "check-release-version.sh: $file has '$got', tag is $want" >&2
+  git status --porcelain >&2 || true
   exit 1
 fi
 echo "release version $got"

@@ -2,8 +2,9 @@
 # Print the client version.
 # A clean checkout of the tag vX.Y.Z, where X.Y.Z is project() VERSION in
 # CMakeLists.txt, prints X.Y.Z. Every other build prints X.Y.Z+<git sha1>
-# (and .dirty when the worktree has changes). The client treats a trailing
-# sha as the signal to use ~/.ergotime2-dev.
+# (and .dirty when a tracked file is modified). Untracked files do not count:
+# release CI leaves the Qt cache and installer archives in the checkout.
+# The client treats a trailing sha as the signal to use ~/.ergotime2-dev.
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 base=$(sed -n 's/^project(ergotime VERSION \([0-9][0-9.]*\).*/\1/p' "$root/CMakeLists.txt" | head -n 1)
@@ -20,8 +21,12 @@ if ! git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
 fi
 sha=$(git -C "$root" rev-parse HEAD)
 dirty=0
-if [ -n "$(git -C "$root" status --porcelain)" ]; then
+# --untracked-files=no: a new untracked file is not an edit of this commit.
+changes=$(git -C "$root" status --porcelain --untracked-files=no)
+if [ -n "$changes" ]; then
   dirty=1
+  echo "version.sh: tracked changes:" >&2
+  printf '%s\n' "$changes" >&2
 fi
 exact=0
 if [ "${GITHUB_REF:-}" = "refs/tags/v${base}" ]; then
