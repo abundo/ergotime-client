@@ -607,7 +607,10 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
     const QDateTime start(day,
                           QTime(now.time().hour(), now.time().minute(), 0));
     r.serverId = -1;
-    r.userId = 1;
+    // Leave the user unset. The server assigns the signed-in account.
+    // Stamping 1 filed the report under admin, so the monthly report
+    // for the person who wrote it never listed the row.
+    r.userId = 0;
     r.start = start;
     r.stop = start.addSecs(30 * 60);
     r.seq = 0;
