@@ -564,6 +564,10 @@ void migrateOn(QSqlDatabase db) {
     exec(QStringLiteral("ALTER TABLE report ADD COLUMN customer_id INTEGER NOT "
                         "NULL DEFAULT -1"));
   }
+  if (!hasColumn(QStringLiteral("sync_state"), QStringLiteral("repair_seq"))) {
+    exec(QStringLiteral("ALTER TABLE sync_state ADD COLUMN repair_seq INTEGER "
+                        "NOT NULL DEFAULT 0"));
+  }
   exec(QStringLiteral(
       "UPDATE report SET customer_id = (SELECT customer_id FROM project "
       "WHERE project._id = report.project_id) "
@@ -1130,6 +1134,7 @@ std::vector<PendingOp> Store::listPendingOps() {
   if (!q.exec(
           QStringLiteral("SELECT ") + QLatin1String(kReportCols) +
           QStringLiteral(" FROM report WHERE (updated = 1 OR deleted = 1) AND "
+                         "conflict = 0 AND "
                          "(stop IS NOT NULL AND stop != '' OR deleted = 1) "
                          "ORDER BY start"))) {
     fail(q, QStringLiteral("list unsynced"));
@@ -1469,6 +1474,29 @@ qint64 Store::lastSeq() {
   return q.value(0).toLongLong();
 }
 
+void Store::holdReportForServer(qint64 localId,
+                                const QDateTime &pushedModified) {
+  if (localId == 0 || !pushedModified.isValid()) {
+    return;
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  const QString pushed = formatTime(pushedModified);
+  // The copy that was refused is the server's. A save that landed while
+  // the request was out keeps its dirty flag and can push next time.
+  q.prepare(QStringLiteral(
+      "UPDATE report SET "
+      "conflict = CASE WHEN modified = ? THEN 1 ELSE conflict END, "
+      "updated = CASE WHEN modified = ? THEN 0 ELSE updated END "
+      "WHERE _id = ?"));
+  q.addBindValue(pushed);
+  q.addBindValue(pushed);
+  q.addBindValue(localId);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("hold report"));
+  }
+}
+
 void Store::setLastSeq(qint64 seq) {
   if (seq < 0) {
     throw std::runtime_error("seq must be >= 0");
@@ -1480,6 +1508,31 @@ void Store::setLastSeq(qint64 seq) {
   q.addBindValue(seq);
   if (!q.exec()) {
     fail(q, QStringLiteral("set last seq"));
+  }
+}
+
+qint64 Store::repairSeq() {
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  if (!q.exec(
+          QStringLiteral("SELECT repair_seq FROM sync_state WHERE id = 1")) ||
+      !q.next()) {
+    return 0;
+  }
+  return q.value(0).toLongLong();
+}
+
+void Store::setRepairSeq(qint64 seq) {
+  if (seq < 0) {
+    throw std::runtime_error("seq must be >= 0");
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  q.prepare(QStringLiteral(
+      "UPDATE sync_state SET repair_seq = MAX(repair_seq, ?) WHERE id = 1"));
+  q.addBindValue(seq);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("set repair seq"));
   }
 }
 

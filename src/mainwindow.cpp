@@ -577,12 +577,23 @@ void MainWindow::endForOs() {
   } catch (const std::exception &ex) {
     qWarning() << "OS shutdown save failed" << ex.what();
   }
+  // A sync already running holds the lock and is left alone. Otherwise, when
+  // auto sync is on, try once. The wait is a few seconds, then the process
+  // still leaves. Logout is not held for a full network timeout.
+  if (settings_.get().autoSync) {
+    try {
+      const SyncResult res = engine_.syncForShutdown();
+      qInfo() << "shutdown sync" << res.message;
+    } catch (const std::exception &ex) {
+      qWarning() << "shutdown sync failed" << ex.what();
+    }
+  }
   if (session_ != nullptr) {
     session_->allowOsToProceed();
   }
   // quit() destroys the window after the event loop, and that waits out a
-  // sync already in progress. A network wait holds shutdown. The report is
-  // already committed, so leave without running destructors.
+  // sync already in progress. The report is already committed, so leave
+  // without running destructors.
   std::_Exit(0);
 }
 

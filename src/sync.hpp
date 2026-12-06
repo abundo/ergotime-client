@@ -35,6 +35,9 @@ public:
   void restartPeriodic();
 
   SyncResult sync();
+  // Best-effort sync used when the computer is shutting down. The wait is
+  // capped so logout is not held for a full network timeout.
+  SyncResult syncForShutdown();
   SyncResult syncCatalog();
 
 signals:
@@ -46,6 +49,8 @@ private:
     int creates = 0;
     int updates = 0;
     int deletes = 0;
+    int failed = 0;
+    QString error;
   };
   struct PullStats {
     int pulled = 0;
@@ -53,10 +58,14 @@ private:
     int linked = 0;
     int repaired = 0;
   };
+  SyncResult runSync(int timeoutMs);
+  int requestTimeoutMs() const;
   PushStats pushOps();
   PullStats pullReports();
   PullStats repairKnownReports();
-  PullStats pullFrom(qint64 afterSeq, bool repair);
+  // maxPages caps a repair walk. Zero means keep going until the server
+  // runs out of rows.
+  PullStats pullFrom(qint64 afterSeq, bool repair, int maxPages);
   Report serverReport(const Report &local) const;
 
   Store &store_;
@@ -66,4 +75,5 @@ private:
   std::thread periodic_;
   std::atomic<bool> stop_{false};
   int failStreak_ = 0;
+  int timeoutOverride_ = 0;
 };

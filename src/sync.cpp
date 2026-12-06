@@ -55,8 +55,10 @@ void requireSyncProtocol(const QJsonDocument &doc) {
   }
 }
 
-constexpr int kSyncMaxAgeDays = 180;
 constexpr int kSyncPageSize = 50;
+// Repair re-reads rows the incremental cursor may already have passed.
+// A few pages per sync, so a long history is not downloaded every time.
+constexpr int kRepairPagesPerSync = 10;
 
 // One report as the server sent it. Pull uses _id and deleted 0/1.
 // A batch reply uses id and a JSON bool. Both are accepted.
@@ -131,8 +133,9 @@ qint64 localProjectId(Store &store, qint64 serverProjectId) {
   if (auto p = store.getProjectByServerId(serverProjectId)) {
     return p->id;
   }
-  qWarning() << "unknown server project" << serverProjectId;
-  return serverProjectId;
+  qWarning() << "unknown server project" << serverProjectId
+             << "left unmapped so it is not pushed as another project";
+  return 0;
 }
 
 Report localizeReport(Store &store, const WireReport &srv) {
@@ -252,11 +255,13 @@ public:
 
   std::vector<WireReport> pullReports(qint64 afterSeq, int limit,
                                       int maxAgeDays) {
-    const QString path =
-        QStringLiteral("/api/report/sync/%1?limit=%2&maxage=%3")
-            .arg(afterSeq)
-            .arg(limit)
-            .arg(maxAgeDays);
+    QString path =
+        QStringLiteral("/api/report/sync/%1?limit=%2").arg(afterSeq).arg(limit);
+    // A max-age filter on the sequence cursor skips rows. The client then
+    // advances past them and can later push a stale copy over a delete.
+    if (maxAgeDays > 0) {
+      path += QStringLiteral("&maxage=%1").arg(maxAgeDays);
+    }
     const QJsonDocument doc =
         request(QStringLiteral("GET"), path, QByteArray());
     std::vector<WireReport> out;
@@ -292,6 +297,12 @@ private:
     }
     if (!r.clientUuid.isEmpty()) {
       o.insert(QStringLiteral("client_uuid"), r.clientUuid);
+    }
+    // Zero means this client has no stored sequence (the web form, or a
+    // create). The server then applies the write. A positive value is the
+    // sequence last seen, so a newer server row can be refused.
+    if (r.seq > 0) {
+      o.insert(QStringLiteral("seq"), static_cast<double>(r.seq));
     }
     return QJsonDocument(o).toJson(QJsonDocument::Compact);
   }
@@ -348,10 +359,22 @@ private:
   int timeoutMs_;
 };
 
-bool batchUnsupported(const std::exception &ex) {
+int httpStatusOf(const std::exception &ex) {
   const QString s = QString::fromUtf8(ex.what());
-  return s.contains(QStringLiteral("status 404")) ||
-         s.contains(QStringLiteral("status 405"));
+  const int at = s.indexOf(QStringLiteral("status "));
+  if (at < 0) {
+    return 0;
+  }
+  return s.mid(at + 7).section(QLatin1Char(':'), 0, 0).trimmed().toInt();
+}
+
+// The batch is one transaction. These statuses mean nothing was committed,
+// so each report can be sent on its own and one bad row does not block the
+// rest.
+bool batchShouldSplit(const std::exception &ex) {
+  const int status = httpStatusOf(ex);
+  return status == 400 || status == 404 || status == 405 || status == 409 ||
+         status == 500;
 }
 
 } // namespace
@@ -419,7 +442,18 @@ void Engine::restartPeriodic() {
   startPeriodic();
 }
 
-SyncResult Engine::sync() {
+int Engine::requestTimeoutMs() const {
+  if (timeoutOverride_ > 0) {
+    return timeoutOverride_;
+  }
+  return settings_.get().networkTimeoutMs();
+}
+
+SyncResult Engine::sync() { return runSync(0); }
+
+SyncResult Engine::syncForShutdown() { return runSync(3000); }
+
+SyncResult Engine::runSync(int timeoutMs) {
   std::unique_lock lock(syncMu_, std::try_to_lock);
   if (!lock.owns_lock()) {
     SyncResult skipped;
@@ -427,6 +461,13 @@ SyncResult Engine::sync() {
     skipped.message = QStringLiteral("sync already in progress");
     return skipped;
   }
+  const int previousTimeout = timeoutOverride_;
+  timeoutOverride_ = timeoutMs;
+  struct TimeoutReset {
+    int *slot;
+    int previous;
+    ~TimeoutReset() { *slot = previous; }
+  } reset{&timeoutOverride_, previousTimeout};
   const Config cfg = settings_.get();
   auto record = [&](SyncResult res) {
     try {
@@ -447,7 +488,7 @@ SyncResult Engine::sync() {
     res.message = QStringLiteral("username not configured");
     return record(res);
   }
-  Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
   try {
     api.health();
     pullCatalog();
@@ -496,7 +537,7 @@ SyncResult Engine::sync() {
     res.linkedOrphans = pull.linked;
     return record(res);
   }
-  res.ok = true;
+  res.ok = push.error.isEmpty();
   res.pushedCreates = push.creates;
   res.pushedUpdates = push.updates;
   res.pushedDeletes = push.deletes;
@@ -508,11 +549,14 @@ SyncResult Engine::sync() {
     res.conflictsLeft = store_.countConflicts();
   } catch (...) {
   }
-  res.message = QStringLiteral("ok; +%1 ~%2 -%3 pull %4")
-                    .arg(push.creates)
-                    .arg(push.updates)
-                    .arg(push.deletes)
-                    .arg(pull.pulled);
+  res.message =
+      QStringLiteral("%1+%2 ~%3 -%4 pull %5")
+          .arg(push.error.isEmpty() ? QStringLiteral("ok; ")
+                                    : push.error + QStringLiteral("; "))
+          .arg(push.creates)
+          .arg(push.updates)
+          .arg(push.deletes)
+          .arg(pull.pulled);
   if (pull.repaired > 0) {
     res.message += QStringLiteral(" repair %1").arg(pull.repaired);
   }
@@ -543,7 +587,7 @@ SyncResult Engine::syncCatalog() {
     store_.recordSyncResult(false, res.message);
     return res;
   }
-  Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
   try {
     api.health();
     pullCatalog();
@@ -565,7 +609,7 @@ SyncResult Engine::syncCatalog() {
 
 void Engine::pullCatalog() {
   const Config cfg = settings_.get();
-  Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
   const auto customers = api.listCustomers();
   std::vector<qint64> customerServerIds;
   customerServerIds.reserve(customers.size());
@@ -615,19 +659,36 @@ void Engine::pullCatalog() {
 
 Engine::PushStats Engine::pushOps() {
   const Config cfg = settings_.get();
-  Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
   const auto ops = store_.listPendingOps();
   PushStats stats;
   if (ops.empty()) {
     return stats;
   }
+
+  // One bad local row used to throw before any HTTP, so nothing else was
+  // pushed and the pull never ran. That row is counted and skipped.
+  struct Ready {
+    PendingOp op;
+    Report mapped;
+    QDateTime pushedModified;
+  };
+  std::vector<Ready> ready;
+  ready.reserve(ops.size());
+  QString firstError;
+  auto noteFailure = [&](const QString &why) {
+    stats.failed++;
+    qWarning().noquote() << why;
+    if (firstError.isEmpty()) {
+      firstError = why;
+    }
+  };
+
   QJsonArray deletes, creates, updates;
-  // Local modified time actually pushed, after a possible align write.
-  // Marking synced must not clear a row saved again while the push was out.
-  std::vector<std::pair<qint64, QDateTime>> pushedModified;
   for (const PendingOp &op : ops) {
     if (op.kind == OpKind::Delete) {
       deletes.append(static_cast<double>(op.report.serverId));
+      ready.push_back(Ready{op, op.report, op.report.modified});
       continue;
     }
     // Pending rows saved before this rule can still carry seconds. Align them
@@ -638,10 +699,25 @@ Engine::PushStats Engine::pushOps() {
         (!report.stop && !op.report.stop) ||
         (report.stop && op.report.stop && *report.stop == *op.report.stop);
     if (report.start != op.report.start || !sameStop) {
-      store_.saveReport(report);
+      try {
+        store_.saveReport(report);
+      } catch (const std::exception &ex) {
+        noteFailure(QStringLiteral("report %1 could not be aligned: %2")
+                        .arg(op.report.id)
+                        .arg(QString::fromUtf8(ex.what())));
+        continue;
+      }
     }
-    pushedModified.emplace_back(report.id, report.modified);
-    const Report mapped = serverReport(report);
+    Report mapped;
+    try {
+      mapped = serverReport(report);
+    } catch (const std::exception &ex) {
+      noteFailure(QStringLiteral("report %1 has no server project: %2")
+                      .arg(op.report.id)
+                      .arg(QString::fromUtf8(ex.what())));
+      continue;
+    }
+    ready.push_back(Ready{op, mapped, report.modified});
     QJsonObject item;
     item.insert(QStringLiteral("project_id"),
                 static_cast<double>(mapped.projectId));
@@ -671,9 +747,95 @@ Engine::PushStats Engine::pushOps() {
       if (!op.report.clientUuid.isEmpty()) {
         item.insert(QStringLiteral("client_uuid"), op.report.clientUuid);
       }
+      if (op.report.seq > 0) {
+        item.insert(QStringLiteral("seq"), static_cast<double>(op.report.seq));
+      }
       updates.append(item);
     }
   }
+
+  const auto pushedAt = [&ready](qint64 localId) {
+    for (const Ready &row : ready) {
+      if (row.op.report.id == localId) {
+        return row.pushedModified;
+      }
+    }
+    return QDateTime();
+  };
+  const auto finishError = [&]() {
+    if (stats.failed == 0) {
+      return;
+    }
+    if (stats.failed == 1) {
+      stats.error = firstError;
+      return;
+    }
+    stats.error = QStringLiteral("%1 reports were not pushed; %2")
+                      .arg(stats.failed)
+                      .arg(firstError);
+  };
+  auto acceptWire = [&](const PendingOp &op, const WireReport &out) {
+    const qint64 seq = out.seq == 0 ? op.report.seq : out.seq;
+    const qint64 user = out.userId == 0 ? op.report.userId : out.userId;
+    const qint64 serverId = out.id == 0 ? op.report.serverId : out.id;
+    const QDateTime mod =
+        out.modified.isValid() ? out.modified : QDateTime::currentDateTimeUtc();
+    const Report adopted = localizeReport(store_, out);
+    store_.markReportSynced(op.report.id, serverId, seq, user, mod,
+                            pushedAt(op.report.id),
+                            adopted.start.isValid() ? &adopted : nullptr);
+  };
+
+  // The batch is one transaction. A rejected batch committed nothing, so
+  // each report can go on its own. A dropped connection did not: retrying
+  // here could race the request that is still running, and the pull waits.
+  auto pushOne = [&](const Ready &row) {
+    const PendingOp &op = row.op;
+    try {
+      if (op.kind == OpKind::Delete) {
+        api.deleteReport(op.report.serverId);
+        store_.hardDeleteReport(op.report.id);
+        stats.deletes++;
+        return;
+      }
+      if (op.kind == OpKind::Create) {
+        acceptWire(op, api.createReport(row.mapped));
+        stats.creates++;
+        return;
+      }
+      acceptWire(op, api.updateReport(op.report.serverId, row.mapped));
+      stats.updates++;
+    } catch (const std::exception &ex) {
+      if (httpStatusOf(ex) == 0) {
+        throw;
+      }
+      const QString msg = QString::fromUtf8(ex.what());
+      const int status = httpStatusOf(ex);
+      if (op.kind == OpKind::Delete && status == 404) {
+        store_.hardDeleteReport(op.report.id);
+        stats.deletes++;
+        return;
+      }
+      if (op.kind == OpKind::Update && status == 409) {
+        store_.holdReportForServer(op.report.id, row.pushedModified);
+      } else if (op.kind == OpKind::Update && status == 400 &&
+                 msg.contains(QStringLiteral("report is deleted"))) {
+        // The server row is already gone. Keeping the local edit would
+        // push it back onto the invoice on the next try.
+        store_.hardDeleteReport(op.report.id);
+        stats.deletes++;
+        return;
+      }
+      noteFailure(
+          QStringLiteral("report %1: %2").arg(op.report.id).arg(msg.left(300)));
+    }
+  };
+
+  if (deletes.isEmpty() && creates.isEmpty() && updates.isEmpty()) {
+    finishError();
+    return stats;
+  }
+
   QJsonObject body;
   body.insert(QStringLiteral("deletes"), deletes);
   body.insert(QStringLiteral("creates"), creates);
@@ -682,54 +844,23 @@ Engine::PushStats Engine::pushOps() {
   try {
     batch = api.batchPush(body);
   } catch (const std::exception &ex) {
-    if (!batchUnsupported(ex)) {
+    if (httpStatusOf(ex) == 0 || !batchShouldSplit(ex)) {
       throw;
     }
-    qInfo() << "batch push unsupported; falling back to per-op";
-    for (const PendingOp &op : store_.listPendingOps()) {
-      if (op.kind == OpKind::Delete) {
-        api.deleteReport(op.report.serverId);
-        store_.hardDeleteReport(op.report.id);
-        stats.deletes++;
-      } else if (op.kind == OpKind::Create) {
-        const WireReport out = api.createReport(serverReport(op.report));
-        const Report adopted = localizeReport(store_, out);
-        store_.markReportSynced(op.report.id, out.id, out.seq, out.userId,
-                                out.modified, op.report.modified,
-                                adopted.start.isValid() ? &adopted : nullptr);
-        stats.creates++;
-      } else {
-        const WireReport out =
-            api.updateReport(op.report.serverId, serverReport(op.report));
-        const qint64 seq = out.seq == 0 ? op.report.seq : out.seq;
-        const qint64 user = out.userId == 0 ? op.report.userId : out.userId;
-        const QDateTime mod = out.modified.isValid()
-                                  ? out.modified
-                                  : QDateTime::currentDateTimeUtc();
-        const Report adopted = localizeReport(store_, out);
-        store_.markReportSynced(op.report.id, op.report.serverId, seq, user,
-                                mod, op.report.modified,
-                                adopted.start.isValid() ? &adopted : nullptr);
-        stats.updates++;
-      }
+    qInfo() << "batch push was rejected; sending each report on its own";
+    for (const Ready &row : ready) {
+      pushOne(row);
     }
+    finishError();
     return stats;
   }
-  const auto pushedAt = [&pushedModified](qint64 localId) {
-    for (const auto &row : pushedModified) {
-      if (row.first == localId) {
-        return row.second;
-      }
-    }
-    return QDateTime();
-  };
   const QJsonObject root = batch.object();
   for (const auto &v : root.value(QStringLiteral("deleted")).toArray()) {
     const qint64 sid = static_cast<qint64>(
         v.toObject().value(QStringLiteral("id")).toDouble());
-    for (const PendingOp &op : ops) {
-      if (op.kind == OpKind::Delete && op.report.serverId == sid) {
-        store_.hardDeleteReport(op.report.id);
+    for (const Ready &row : ready) {
+      if (row.op.kind == OpKind::Delete && row.op.report.serverId == sid) {
+        store_.hardDeleteReport(row.op.report.id);
         stats.deletes++;
       }
     }
@@ -742,15 +873,13 @@ Engine::PushStats Engine::pushOps() {
     if (uuid.isEmpty()) {
       qWarning() << "batch create response has no client_uuid; leaving the "
                     "local report dirty";
+      noteFailure(
+          QStringLiteral("a created report came back without client_uuid"));
       continue;
     }
-    for (const PendingOp &op : ops) {
-      if (op.kind == OpKind::Create && op.report.clientUuid == uuid) {
-        const Report adopted = localizeReport(store_, readWire(o));
-        store_.markReportSynced(op.report.id, adopted.serverId, adopted.seq,
-                                adopted.userId, adopted.modified,
-                                pushedAt(op.report.id),
-                                adopted.start.isValid() ? &adopted : nullptr);
+    for (const Ready &row : ready) {
+      if (row.op.kind == OpKind::Create && row.op.report.clientUuid == uuid) {
+        acceptWire(row.op, readWire(o));
         stats.creates++;
       }
     }
@@ -758,45 +887,65 @@ Engine::PushStats Engine::pushOps() {
   for (const auto &v : root.value(QStringLiteral("updated")).toArray()) {
     const QJsonObject o = v.toObject();
     const Report adopted = localizeReport(store_, readWire(o));
-    for (const PendingOp &op : ops) {
-      if (op.kind == OpKind::Update && op.report.serverId == adopted.serverId) {
-        store_.markReportSynced(op.report.id, adopted.serverId, adopted.seq,
-                                adopted.userId, adopted.modified,
-                                pushedAt(op.report.id),
-                                adopted.start.isValid() ? &adopted : nullptr);
+    for (const Ready &row : ready) {
+      if (row.op.kind == OpKind::Update &&
+          row.op.report.serverId == adopted.serverId) {
+        acceptWire(row.op, readWire(o));
         stats.updates++;
       }
     }
   }
+  finishError();
   return stats;
 }
 
 Engine::PullStats Engine::pullReports() {
-  return pullFrom(store_.lastSeq(), false);
+  return pullFrom(store_.lastSeq(), false, 0);
 }
 
 Engine::PullStats Engine::repairKnownReports() {
-  // seq is not a content hash. Re-read the rows this client already has and
-  // take the server copy when a clean local row disagrees. The window is the
-  // same max-age as the incremental pull.
-  return pullFrom(0, true);
+  // seq is not a content hash. Walk back through rows this client may have
+  // skipped and take the server copy when a clean local row disagrees.
+  // The walk is capped so a sync does not download the whole history.
+  return pullFrom(store_.repairSeq(), true, kRepairPagesPerSync);
 }
 
-Engine::PullStats Engine::pullFrom(qint64 afterSeq, bool repair) {
+Engine::PullStats Engine::pullFrom(qint64 afterSeq, bool repair, int maxPages) {
   const Config cfg = settings_.get();
-  Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
   PullStats stats;
   qint64 after = afterSeq;
-  qint64 high = repair ? store_.lastSeq() : after;
+  // Repair must not move the incremental cursor, and it must not read rows
+  // the incremental pull has not stored yet. Those still belong to pull.
+  const qint64 ceiling = repair ? store_.lastSeq() : 0;
+  qint64 high = 0;
+  int pages = 0;
   for (;;) {
-    const auto page = api.pullReports(after, kSyncPageSize, kSyncMaxAgeDays);
-    if (page.empty()) {
+    if (maxPages > 0 && pages >= maxPages) {
       break;
     }
-    qint64 pageHigh = 0;
+    if (repair && after >= ceiling) {
+      break;
+    }
+    // No max-age. A date filter on this cursor skips sequence numbers, and
+    // the client would then move past a row it never stored.
+    const auto page = api.pullReports(after, kSyncPageSize, 0);
+    ++pages;
+    if (page.empty()) {
+      if (repair && ceiling > after) {
+        store_.setRepairSeq(ceiling);
+      }
+      break;
+    }
+    qint64 pageHigh = after;
+    bool capped = false;
     for (const auto &srv : page) {
-      high = std::max(high, srv.seq);
+      if (repair && srv.seq > ceiling) {
+        capped = true;
+        break;
+      }
       pageHigh = std::max(pageHigh, srv.seq);
+      high = std::max(high, srv.seq);
       const Report r = localizeReport(store_, srv);
       if (repair) {
         const ApplyResult applied = store_.repairCleanReport(r);
@@ -814,14 +963,25 @@ Engine::PullStats Engine::pullFrom(qint64 afterSeq, bool repair) {
         }
       }
     }
-    if (pageHigh <= after) {
+    if (pageHigh <= after && !capped) {
       break;
     }
-    if (!repair) {
+    if (repair) {
+      const qint64 cursor = capped ? ceiling : pageHigh;
+      if (cursor > after) {
+        store_.setRepairSeq(cursor);
+      }
+      if (capped) {
+        break;
+      }
+    } else if (pageHigh > after) {
       store_.setLastSeq(pageHigh);
     }
     after = pageHigh;
     if (static_cast<int>(page.size()) < kSyncPageSize) {
+      if (repair && ceiling > after) {
+        store_.setRepairSeq(ceiling);
+      }
       break;
     }
   }

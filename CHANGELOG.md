@@ -9,10 +9,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 ### Added
 
 - Settings has an Appearance tab. Theme is the desktop scheme, light, or dark. Style is the desktop style or another Qt style such as Fusion. Font and size follow the desktop until changed. The log stays monospace and uses that size. The choice is saved in `config.json`.
-- Shutting down, logging out, or suspending the computer saves the running report, including the comment on screen, and the client exits. That exit does not wait for a server sync, so the computer is not held up. The saved report syncs the next time the client runs with auto sync on.
+- Shutting down, logging out, or suspending the computer saves the running report, including the comment on screen. When auto sync is on, the client then tries one sync and gives up after 3 seconds, so the computer is not held for a full network timeout. When auto sync is off, that exit does not wait. A sync that was already running is left alone.
 
 ### Fixed
 
+- One report the server rejects no longer blocks the rest of the sync. The other reports are sent on their own, and a pull still runs. A dropped connection does not do that: the push stops and the pull waits, so a request still in flight is not sent twice.
+- A report changed on the server since this client last stored it is not written over. The server keeps its copy. Saving the report again sends the local copy. The same body sent again, after a lost reply, is accepted and does not become a second edit.
+- A report whose project is no longer on this computer is left unpushed. It is not stored under another project's id, and it does not stop the other reports from syncing.
+- Sync no longer asks the server to hide reports older than 180 days. A hidden row could be skipped, and a later local edit could put a deleted report back on the invoice. Reports already passed by the cursor are re-read a few pages at a time.
 - Sync copies the server's start, stop, and comment onto a report when the push reply is for the copy that was sent. A later sync also re-reads reports this client already has. A clean local row whose times differ from that server row takes the server times. A row with a local edit still pushes and is not overwritten.
 - Creating a report stores it for the signed-in user. New reports were saved as user 1, so they stayed off the monthly report when that account was not user 1.
 - The Windows container build uses host tools from the static Linux Qt prefix when the desktop kit is not installed.

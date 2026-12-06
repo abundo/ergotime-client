@@ -64,8 +64,8 @@ private:
   void refreshSyncStatus();
   void rebuildTray();
   void saveLayout();
-  // OS shutdown, logout, or suspend. Saves the running report and exits
-  // without waiting for a server sync, so the OS is not held up.
+  // OS shutdown, logout, or suspend. Saves the running report. When auto
+  // sync is on, tries one sync and gives up after a few seconds.
   void endForOs();
   void appendLogLine(const QString &time, const QString &level,
                      const QString &text);

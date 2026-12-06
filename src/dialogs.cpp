@@ -114,7 +114,7 @@ public:
 QString syncFlags(const Report &r) {
   QString s;
   if (r.conflict) {
-    s += QStringLiteral("CONFLICT (local edits kept; will re-push) ");
+    s += QStringLiteral("CONFLICT (server copy kept; save again to push) ");
   }
   if (r.serverId > 0) {
     s += QStringLiteral("on server(%1) ").arg(r.serverId);

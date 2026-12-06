@@ -74,6 +74,11 @@ public:
                         qint64 userId, const QDateTime &modified,
                         const QDateTime &pushedModified,
                         const Report *adopted = nullptr);
+  // The server refused this push because its copy changed. Stop sending the
+  // local row when it is still the copy that was refused, so the next pull
+  // can take the server report. A save that happened during the push stays
+  // dirty.
+  void holdReportForServer(qint64 localId, const QDateTime &pushedModified);
   ApplyResult applyServerReport(const Report &r);
   // A clean local row takes r when the start, stop, comment, or lines
   // differ. A dirty row is left unchanged and is not flagged. A missing
@@ -82,6 +87,8 @@ public:
 
   qint64 lastSeq();
   void setLastSeq(qint64 seq);
+  qint64 repairSeq();
+  void setRepairSeq(qint64 seq);
   SyncStatus syncStatus();
   void recordSyncResult(bool ok, const QString &message);
   int countConflicts();
