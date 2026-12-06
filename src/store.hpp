@@ -67,11 +67,18 @@ public:
   void hardDeleteReport(qint64 id);
   // pushedModified is the local modified time that was sent. When the row
   // has been saved again since that read, the server id is still stored and
-  // the row stays dirty so the newer copy is pushed later.
+  // the row stays dirty so the newer copy is pushed later. adopted, when
+  // set, is the server row. Its start, stop, comment, and lines replace the
+  // local ones only when this row is still the copy that was pushed.
   void markReportSynced(qint64 localId, qint64 serverId, qint64 seq,
                         qint64 userId, const QDateTime &modified,
-                        const QDateTime &pushedModified);
+                        const QDateTime &pushedModified,
+                        const Report *adopted = nullptr);
   ApplyResult applyServerReport(const Report &r);
+  // A clean local row takes r when the start, stop, comment, or lines
+  // differ. A dirty row is left unchanged and is not flagged. A missing
+  // local row is not inserted.
+  ApplyResult repairCleanReport(const Report &r);
 
   qint64 lastSeq();
   void setLastSeq(qint64 seq);

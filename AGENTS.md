@@ -18,8 +18,8 @@ Each layer talks only to the one under it.
 - `store` is the only SQLite access. Schema matches the Go client so a release
   build can share `~/.ergotime2/ergotime.db`. A version string with a git SHA-1
   uses `~/.ergotime2-dev`.
-- `sync` (`Engine`) is the only HTTP. It pushes pending ops, pulls by `seq`, and
-  pulls the catalog.
+- `sync` (`Engine`) is the only HTTP. It pushes pending ops, pulls by `seq`,
+  re-reads reports it already has, and pulls the catalog.
 - `tracker` starts and stops the running report and applies the idle timeout.
   `idle` is the platform probe and returns milliseconds, nothing else.
 - `dialogs` and `mainwindow` draw the Qt widgets defined in `src/ui` and call
@@ -37,6 +37,9 @@ Each layer talks only to the one under it.
   minute. Stop is that later minute, so 12:20 for one minute is 12:20:00–12:21:00.
 - Times on the wire are UTC RFC3339 with whole seconds.
 - A dirty local report wins a conflict. The row is flagged, not overwritten.
+- A clean local report takes the server's start, stop, comment, and lines when
+  those differ, including when `seq` is unchanged. The push reply is copied
+  onto the local row only when that row was not saved again during the push.
 - Catalog sync deletes customers and projects the server no longer returns.
   A report line on a removed project is folded onto a project that remains.
 - `comment` is an empty string when there is no text. SQLite rejects NULL.

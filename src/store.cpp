@@ -366,6 +366,53 @@ QString sqlText(const QString &s) {
   return s.isNull() ? QStringLiteral("") : s;
 }
 
+bool sameInstant(const QDateTime &a, const QDateTime &b) {
+  return formatTime(a) == formatTime(b);
+}
+
+bool sameStop(const std::optional<QDateTime> &a,
+              const std::optional<QDateTime> &b) {
+  if (!a && !b) {
+    return true;
+  }
+  if (!a || !b) {
+    return false;
+  }
+  return sameInstant(*a, *b);
+}
+
+bool sameLines(const std::vector<ReportLine> &a,
+               const std::vector<ReportLine> &b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); ++i) {
+    if (a[i].projectId != b[i].projectId ||
+        sqlText(a[i].comment) != sqlText(b[i].comment)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Times and notes, not seq. A clean row can share a seq and still differ.
+bool sameBody(const Report &local, const Report &server) {
+  if (server.projectId > 0 && local.projectId != server.projectId) {
+    return false;
+  }
+  if (server.customerId > 0 && local.customerId != server.customerId) {
+    return false;
+  }
+  if (!sameInstant(local.start, server.start) ||
+      !sameStop(local.stop, server.stop)) {
+    return false;
+  }
+  if (sqlText(local.comment) != sqlText(server.comment)) {
+    return false;
+  }
+  return sameLines(local.lines, server.lines);
+}
+
 } // namespace
 
 class Store::Conn {
@@ -1177,14 +1224,54 @@ void Store::hardDeleteReport(qint64 id) {
 
 void Store::markReportSynced(qint64 localId, qint64 serverId, qint64 seq,
                              qint64 userId, const QDateTime &modified,
-                             const QDateTime &pushedModified) {
+                             const QDateTime &pushedModified,
+                             const Report *adopted) {
   if (localId == 0) {
     throw std::runtime_error("local id required");
   }
   QDateTime mod =
       modified.isValid() ? modified : QDateTime::currentDateTimeUtc();
+  const auto current = getReport(localId);
+  if (!current) {
+    throw std::runtime_error("report not found");
+  }
+  // No pushed time means this ack is the only copy. A matching modified
+  // means the row was not saved again while the push was out.
+  const bool sameGen =
+      !pushedModified.isValid() ||
+      formatTime(current->modified) == formatTime(pushedModified);
+  const bool adopt = adopted != nullptr && adopted->start.isValid() && sameGen;
   Conn c = connection();
   QSqlQuery q(c.db);
+  if (adopt) {
+    const qint64 projectId =
+        adopted->projectId > 0 ? adopted->projectId : current->projectId;
+    const qint64 customerId =
+        adopted->customerId > 0 ? adopted->customerId : current->customerId;
+    q.prepare(QStringLiteral(
+        "UPDATE report SET server_id=?, seq=?, user_id=?, modified=?, "
+        "updated=0, deleted=0, conflict=0, project_id=?, customer_id=?, "
+        "start=?, stop=?, comment=? WHERE _id=?"));
+    q.addBindValue(serverId);
+    q.addBindValue(seq);
+    q.addBindValue(userId);
+    q.addBindValue(formatTime(mod));
+    q.addBindValue(projectId);
+    q.addBindValue(customerId);
+    q.addBindValue(formatTime(adopted->start));
+    q.addBindValue(stopBind(adopted->stop));
+    q.addBindValue(sqlText(adopted->comment));
+    q.addBindValue(localId);
+    if (!q.exec()) {
+      fail(q, QStringLiteral("mark synced"));
+    }
+    Report stored = *adopted;
+    stored.id = localId;
+    stored.projectId = projectId;
+    stored.comment = sqlText(adopted->comment);
+    writeLines(c.db, stored);
+    return;
+  }
   if (!pushedModified.isValid()) {
     q.prepare(QStringLiteral(
         "UPDATE report SET server_id=?, seq=?, user_id=?, modified=?, "
@@ -1308,6 +1395,65 @@ ApplyResult Store::applyServerReport(const Report &r) {
   stored.id = q.lastInsertId().toLongLong();
   writeLines(c.db, stored);
   res.action = QStringLiteral("insert");
+  return res;
+}
+
+ApplyResult Store::repairCleanReport(const Report &r) {
+  if (r.serverId <= 0) {
+    throw std::runtime_error("server_id required");
+  }
+  ApplyResult res;
+  auto existing = getReportByServerId(r.serverId);
+  if (!existing && !r.clientUuid.isEmpty()) {
+    existing = getReportByClientUuid(r.clientUuid);
+  }
+  if (!existing || existing->updated) {
+    // Missing rows are the incremental pull's job. A dirty row still pushes.
+    res.action = QStringLiteral("noop");
+    return res;
+  }
+  if (r.deleted) {
+    hardDeleteReport(existing->id);
+    res.action = QStringLiteral("repair");
+    return res;
+  }
+  Report incoming = r;
+  if (incoming.projectId <= 0) {
+    incoming.projectId = existing->projectId;
+  }
+  if (incoming.customerId <= 0) {
+    incoming.customerId = existing->customerId;
+  }
+  if (sameBody(*existing, incoming)) {
+    res.action = QStringLiteral("noop");
+    return res;
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  const QString cu = incoming.clientUuid.isEmpty() ? existing->clientUuid
+                                                   : incoming.clientUuid;
+  q.prepare(QStringLiteral(
+      "UPDATE report SET user_id=?, project_id=?, start=?, stop=?, "
+      "comment=?, modified=?, seq=?, deleted=0, updated=0, "
+      "server_id=?, client_uuid=?, conflict=0, customer_id=? WHERE _id=?"));
+  q.addBindValue(incoming.userId);
+  q.addBindValue(incoming.projectId);
+  q.addBindValue(formatTime(incoming.start));
+  q.addBindValue(stopBind(incoming.stop));
+  q.addBindValue(sqlText(incoming.comment));
+  q.addBindValue(formatTime(incoming.modified));
+  q.addBindValue(incoming.seq);
+  q.addBindValue(incoming.serverId);
+  q.addBindValue(sqlText(cu));
+  q.addBindValue(incoming.customerId);
+  q.addBindValue(existing->id);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("repair report"));
+  }
+  incoming.id = existing->id;
+  incoming.comment = sqlText(incoming.comment);
+  writeLines(c.db, incoming);
+  res.action = QStringLiteral("repair");
   return res;
 }
 

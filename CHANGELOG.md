@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- Sync copies the server's start, stop, and comment onto a report when the push reply is for the copy that was sent. A later sync also re-reads reports this client already has. A clean local row whose times differ from that server row takes the server times. A row with a local edit still pushes and is not overwritten.
 - Creating a report stores it for the signed-in user. New reports were saved as user 1, so they stayed off the monthly report when that account was not user 1.
 - The Windows container build uses host tools from the static Linux Qt prefix when the desktop kit is not installed.
 - Windows builds include `QDebug` where log lines are written, so `qInfo` compiles against Qt's lean headers.

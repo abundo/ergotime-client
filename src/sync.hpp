@@ -51,10 +51,12 @@ private:
     int pulled = 0;
     int conflicts = 0;
     int linked = 0;
+    int repaired = 0;
   };
   PushStats pushOps();
   PullStats pullReports();
-  qint64 mapServerProject(qint64 serverProjectId);
+  PullStats repairKnownReports();
+  PullStats pullFrom(qint64 afterSeq, bool repair);
   Report serverReport(const Report &local) const;
 
   Store &store_;

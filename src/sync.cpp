@@ -5,6 +5,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -54,13 +55,115 @@ void requireSyncProtocol(const QJsonDocument &doc) {
   }
 }
 
-struct RemoteReport {
+constexpr int kSyncMaxAgeDays = 180;
+constexpr int kSyncPageSize = 50;
+
+// One report as the server sent it. Pull uses _id and deleted 0/1.
+// A batch reply uses id and a JSON bool. Both are accepted.
+struct WireReport {
   qint64 id = 0;
   qint64 userId = 0;
-  qint64 seq = 0;
+  qint64 projectId = 0;
+  QDateTime start;
+  std::optional<QDateTime> stop;
+  QString comment;
+  std::vector<ReportLine> lines;
   QDateTime modified;
+  qint64 seq = 0;
+  int deleted = 0;
   QString clientUuid;
 };
+
+int jsonDeleted(const QJsonValue &v) {
+  if (v.isBool()) {
+    return v.toBool() ? 1 : 0;
+  }
+  if (v.isDouble()) {
+    return v.toInt();
+  }
+  return 0;
+}
+
+qint64 jsonId(const QJsonObject &o) {
+  qint64 id = static_cast<qint64>(o.value(QStringLiteral("_id")).toDouble());
+  if (id == 0) {
+    id = static_cast<qint64>(o.value(QStringLiteral("id")).toDouble());
+  }
+  return id;
+}
+
+WireReport readWire(const QJsonObject &o) {
+  WireReport r;
+  r.id = jsonId(o);
+  r.userId = static_cast<qint64>(o.value(QStringLiteral("user_id")).toDouble());
+  r.projectId =
+      static_cast<qint64>(o.value(QStringLiteral("project_id")).toDouble());
+  const QJsonValue start = o.value(QStringLiteral("start"));
+  if (start.isString() && !start.toString().isEmpty()) {
+    r.start = parseTime(start.toString());
+  }
+  const QJsonValue stop = o.value(QStringLiteral("stop"));
+  if (stop.isString() && !stop.toString().isEmpty()) {
+    r.stop = parseTime(stop.toString());
+  }
+  r.comment = o.value(QStringLiteral("comment")).toString();
+  for (const auto &lv : o.value(QStringLiteral("lines")).toArray()) {
+    const QJsonObject lo = lv.toObject();
+    ReportLine ln;
+    ln.projectId =
+        static_cast<qint64>(lo.value(QStringLiteral("project_id")).toDouble());
+    ln.comment = lo.value(QStringLiteral("comment")).toString();
+    if (ln.projectId > 0) {
+      r.lines.push_back(ln);
+    }
+  }
+  r.modified = parseTime(o.value(QStringLiteral("modified")).toString());
+  r.seq = static_cast<qint64>(o.value(QStringLiteral("seq")).toDouble());
+  r.deleted = jsonDeleted(o.value(QStringLiteral("deleted")));
+  r.clientUuid = o.value(QStringLiteral("client_uuid")).toString();
+  return r;
+}
+
+qint64 localProjectId(Store &store, qint64 serverProjectId) {
+  if (serverProjectId <= 0) {
+    return 0;
+  }
+  if (auto p = store.getProjectByServerId(serverProjectId)) {
+    return p->id;
+  }
+  qWarning() << "unknown server project" << serverProjectId;
+  return serverProjectId;
+}
+
+Report localizeReport(Store &store, const WireReport &srv) {
+  Report r;
+  r.serverId = srv.id;
+  r.userId = srv.userId;
+  r.projectId = localProjectId(store, srv.projectId);
+  for (const ReportLine &ln : srv.lines) {
+    ReportLine local = ln;
+    local.projectId = localProjectId(store, ln.projectId);
+    if (local.projectId > 0) {
+      r.lines.push_back(local);
+    }
+  }
+  if (r.lines.empty() && r.projectId > 0) {
+    r.lines.push_back(ReportLine{r.projectId, srv.comment});
+  }
+  const qint64 lineProject =
+      r.lines.empty() ? r.projectId : r.lines.front().projectId;
+  if (auto p = store.getProject(lineProject)) {
+    r.customerId = p->customerId;
+  }
+  r.start = srv.start;
+  r.stop = srv.stop;
+  r.comment = srv.comment.isNull() ? QStringLiteral("") : srv.comment;
+  r.modified = srv.modified;
+  r.seq = srv.seq;
+  r.deleted = srv.deleted != 0;
+  r.clientUuid = srv.clientUuid;
+  return r;
+}
 
 class HttpError : public std::runtime_error {
 public:
@@ -129,15 +232,17 @@ public:
                    QJsonDocument(body).toJson(QJsonDocument::Compact));
   }
 
-  RemoteReport createReport(const Report &r) {
-    return readRemote(request(QStringLiteral("POST"),
-                              QStringLiteral("/api/reports"), payload(r)));
+  WireReport createReport(const Report &r) {
+    return readWire(request(QStringLiteral("POST"),
+                            QStringLiteral("/api/reports"), payload(r))
+                        .object());
   }
 
-  RemoteReport updateReport(qint64 serverId, const Report &r) {
-    return readRemote(request(QStringLiteral("PUT"),
-                              QStringLiteral("/api/reports/%1").arg(serverId),
-                              payload(r)));
+  WireReport updateReport(qint64 serverId, const Report &r) {
+    return readWire(request(QStringLiteral("PUT"),
+                            QStringLiteral("/api/reports/%1").arg(serverId),
+                            payload(r))
+                        .object());
   }
 
   void deleteReport(qint64 serverId) {
@@ -145,21 +250,8 @@ public:
             QStringLiteral("/api/reports/%1").arg(serverId), QByteArray());
   }
 
-  struct Legacy {
-    qint64 id = 0;
-    qint64 userId = 0;
-    qint64 projectId = 0;
-    QDateTime start;
-    std::optional<QDateTime> stop;
-    QString comment;
-    std::vector<ReportLine> lines;
-    QDateTime modified;
-    qint64 seq = 0;
-    int deleted = 0;
-    QString clientUuid;
-  };
-
-  std::vector<Legacy> pullReports(qint64 afterSeq, int limit, int maxAgeDays) {
+  std::vector<WireReport> pullReports(qint64 afterSeq, int limit,
+                                      int maxAgeDays) {
     const QString path =
         QStringLiteral("/api/report/sync/%1?limit=%2&maxage=%3")
             .arg(afterSeq)
@@ -167,46 +259,9 @@ public:
             .arg(maxAgeDays);
     const QJsonDocument doc =
         request(QStringLiteral("GET"), path, QByteArray());
-    std::vector<Legacy> out;
+    std::vector<WireReport> out;
     for (const auto &v : doc.object().value(QStringLiteral("data")).toArray()) {
-      const QJsonObject o = v.toObject();
-      Legacy r;
-      r.id = static_cast<qint64>(o.value(QStringLiteral("_id")).toDouble());
-      if (r.id == 0) {
-        r.id = static_cast<qint64>(o.value(QStringLiteral("id")).toDouble());
-      }
-      r.userId =
-          static_cast<qint64>(o.value(QStringLiteral("user_id")).toDouble());
-      r.projectId =
-          static_cast<qint64>(o.value(QStringLiteral("project_id")).toDouble());
-      r.start = parseTime(o.value(QStringLiteral("start")).toString());
-      const QString stop = o.value(QStringLiteral("stop")).toString();
-      if (!stop.isEmpty()) {
-        r.stop = parseTime(stop);
-      }
-      r.comment = o.value(QStringLiteral("comment")).toString();
-      const QJsonArray lines = o.value(QStringLiteral("lines")).toArray();
-      for (const auto &lv : lines) {
-        const QJsonObject lo = lv.toObject();
-        ReportLine ln;
-        ln.projectId = static_cast<qint64>(
-            lo.value(QStringLiteral("project_id")).toDouble());
-        ln.comment = lo.value(QStringLiteral("comment")).toString();
-        if (ln.projectId > 0) {
-          r.lines.push_back(ln);
-        }
-      }
-      if (r.lines.empty() && r.projectId > 0) {
-        ReportLine ln;
-        ln.projectId = r.projectId;
-        ln.comment = r.comment;
-        r.lines.push_back(ln);
-      }
-      r.modified = parseTime(o.value(QStringLiteral("modified")).toString());
-      r.seq = static_cast<qint64>(o.value(QStringLiteral("seq")).toDouble());
-      r.deleted = o.value(QStringLiteral("deleted")).toInt();
-      r.clientUuid = o.value(QStringLiteral("client_uuid")).toString();
-      out.push_back(r);
+      out.push_back(readWire(v.toObject()));
     }
     return out;
   }
@@ -239,18 +294,6 @@ private:
       o.insert(QStringLiteral("client_uuid"), r.clientUuid);
     }
     return QJsonDocument(o).toJson(QJsonDocument::Compact);
-  }
-
-  static RemoteReport readRemote(const QJsonDocument &doc) {
-    const QJsonObject o = doc.object();
-    RemoteReport r;
-    r.id = static_cast<qint64>(o.value(QStringLiteral("id")).toDouble());
-    r.userId =
-        static_cast<qint64>(o.value(QStringLiteral("user_id")).toDouble());
-    r.seq = static_cast<qint64>(o.value(QStringLiteral("seq")).toDouble());
-    r.modified = parseTime(o.value(QStringLiteral("modified")).toString());
-    r.clientUuid = o.value(QStringLiteral("client_uuid")).toString();
-    return r;
   }
 
   QJsonDocument request(const QString &method, const QString &path,
@@ -440,6 +483,19 @@ SyncResult Engine::sync() {
     res.linkedOrphans = pull.linked;
     return record(res);
   }
+  try {
+    pull.repaired = repairKnownReports().repaired;
+  } catch (const std::exception &ex) {
+    res.message =
+        QStringLiteral("repair: %1").arg(QString::fromUtf8(ex.what()));
+    res.pushedCreates = push.creates;
+    res.pushedUpdates = push.updates;
+    res.pushedDeletes = push.deletes;
+    res.pulled = pull.pulled;
+    res.conflicts = pull.conflicts;
+    res.linkedOrphans = pull.linked;
+    return record(res);
+  }
   res.ok = true;
   res.pushedCreates = push.creates;
   res.pushedUpdates = push.updates;
@@ -457,6 +513,9 @@ SyncResult Engine::sync() {
                     .arg(push.updates)
                     .arg(push.deletes)
                     .arg(pull.pulled);
+  if (pull.repaired > 0) {
+    res.message += QStringLiteral(" repair %1").arg(pull.repaired);
+  }
   if (pull.linked > 0) {
     res.message += QStringLiteral(" (link %1)").arg(pull.linked);
   }
@@ -633,20 +692,24 @@ Engine::PushStats Engine::pushOps() {
         store_.hardDeleteReport(op.report.id);
         stats.deletes++;
       } else if (op.kind == OpKind::Create) {
-        const auto out = api.createReport(serverReport(op.report));
+        const WireReport out = api.createReport(serverReport(op.report));
+        const Report adopted = localizeReport(store_, out);
         store_.markReportSynced(op.report.id, out.id, out.seq, out.userId,
-                                out.modified, op.report.modified);
+                                out.modified, op.report.modified,
+                                adopted.start.isValid() ? &adopted : nullptr);
         stats.creates++;
       } else {
-        const auto out =
+        const WireReport out =
             api.updateReport(op.report.serverId, serverReport(op.report));
         const qint64 seq = out.seq == 0 ? op.report.seq : out.seq;
         const qint64 user = out.userId == 0 ? op.report.userId : out.userId;
         const QDateTime mod = out.modified.isValid()
                                   ? out.modified
                                   : QDateTime::currentDateTimeUtc();
+        const Report adopted = localizeReport(store_, out);
         store_.markReportSynced(op.report.id, op.report.serverId, seq, user,
-                                mod, op.report.modified);
+                                mod, op.report.modified,
+                                adopted.start.isValid() ? &adopted : nullptr);
         stats.updates++;
       }
     }
@@ -683,29 +746,24 @@ Engine::PushStats Engine::pushOps() {
     }
     for (const PendingOp &op : ops) {
       if (op.kind == OpKind::Create && op.report.clientUuid == uuid) {
-        store_.markReportSynced(
-            op.report.id,
-            static_cast<qint64>(o.value(QStringLiteral("id")).toDouble()),
-            static_cast<qint64>(o.value(QStringLiteral("seq")).toDouble()),
-            static_cast<qint64>(o.value(QStringLiteral("user_id")).toDouble()),
-            parseTime(o.value(QStringLiteral("modified")).toString()),
-            pushedAt(op.report.id));
+        const Report adopted = localizeReport(store_, readWire(o));
+        store_.markReportSynced(op.report.id, adopted.serverId, adopted.seq,
+                                adopted.userId, adopted.modified,
+                                pushedAt(op.report.id),
+                                adopted.start.isValid() ? &adopted : nullptr);
         stats.creates++;
       }
     }
   }
   for (const auto &v : root.value(QStringLiteral("updated")).toArray()) {
     const QJsonObject o = v.toObject();
-    const qint64 sid =
-        static_cast<qint64>(o.value(QStringLiteral("id")).toDouble());
+    const Report adopted = localizeReport(store_, readWire(o));
     for (const PendingOp &op : ops) {
-      if (op.kind == OpKind::Update && op.report.serverId == sid) {
-        store_.markReportSynced(
-            op.report.id, sid,
-            static_cast<qint64>(o.value(QStringLiteral("seq")).toDouble()),
-            static_cast<qint64>(o.value(QStringLiteral("user_id")).toDouble()),
-            parseTime(o.value(QStringLiteral("modified")).toString()),
-            pushedAt(op.report.id));
+      if (op.kind == OpKind::Update && op.report.serverId == adopted.serverId) {
+        store_.markReportSynced(op.report.id, adopted.serverId, adopted.seq,
+                                adopted.userId, adopted.modified,
+                                pushedAt(op.report.id),
+                                adopted.start.isValid() ? &adopted : nullptr);
         stats.updates++;
       }
     }
@@ -714,14 +772,24 @@ Engine::PushStats Engine::pushOps() {
 }
 
 Engine::PullStats Engine::pullReports() {
+  return pullFrom(store_.lastSeq(), false);
+}
+
+Engine::PullStats Engine::repairKnownReports() {
+  // seq is not a content hash. Re-read the rows this client already has and
+  // take the server copy when a clean local row disagrees. The window is the
+  // same max-age as the incremental pull.
+  return pullFrom(0, true);
+}
+
+Engine::PullStats Engine::pullFrom(qint64 afterSeq, bool repair) {
   const Config cfg = settings_.get();
   Api api(cfg.serverUrl, cfg.username, cfg.password, cfg.networkTimeoutMs());
   PullStats stats;
-  qint64 after = store_.lastSeq();
-  constexpr int step = 50;
-  qint64 high = after;
+  qint64 after = afterSeq;
+  qint64 high = repair ? store_.lastSeq() : after;
   for (;;) {
-    const auto page = api.pullReports(after, step, 180);
+    const auto page = api.pullReports(after, kSyncPageSize, kSyncMaxAgeDays);
     if (page.empty()) {
       break;
     }
@@ -729,50 +797,35 @@ Engine::PullStats Engine::pullReports() {
     for (const auto &srv : page) {
       high = std::max(high, srv.seq);
       pageHigh = std::max(pageHigh, srv.seq);
-      Report r;
-      r.serverId = srv.id;
-      r.userId = srv.userId;
-      r.projectId = mapServerProject(srv.projectId);
-      for (const ReportLine &ln : srv.lines) {
-        ReportLine local = ln;
-        local.projectId = mapServerProject(ln.projectId);
-        if (local.projectId > 0) {
-          r.lines.push_back(local);
+      const Report r = localizeReport(store_, srv);
+      if (repair) {
+        const ApplyResult applied = store_.repairCleanReport(r);
+        if (applied.action == QStringLiteral("repair")) {
+          stats.repaired++;
+        }
+      } else {
+        const ApplyResult applied = store_.applyServerReport(r);
+        stats.pulled++;
+        if (applied.conflict) {
+          stats.conflicts++;
+        }
+        if (applied.linked) {
+          stats.linked++;
         }
       }
-      if (r.lines.empty() && r.projectId > 0) {
-        r.lines.push_back(ReportLine{r.projectId, srv.comment});
-      }
-      const qint64 lineProject =
-          r.lines.empty() ? r.projectId : r.lines.front().projectId;
-      if (auto p = store_.getProject(lineProject)) {
-        r.customerId = p->customerId;
-      }
-      r.start = srv.start;
-      r.stop = srv.stop;
-      r.comment = srv.comment;
-      r.modified = srv.modified;
-      r.seq = srv.seq;
-      r.deleted = srv.deleted != 0;
-      r.clientUuid = srv.clientUuid;
-      const ApplyResult applied = store_.applyServerReport(r);
-      stats.pulled++;
-      if (applied.conflict) {
-        stats.conflicts++;
-      }
-      if (applied.linked) {
-        stats.linked++;
-      }
     }
-    if (pageHigh > after) {
+    if (pageHigh <= after) {
+      break;
+    }
+    if (!repair) {
       store_.setLastSeq(pageHigh);
-      after = pageHigh;
     }
-    if (static_cast<int>(page.size()) < step || pageHigh <= 0) {
+    after = pageHigh;
+    if (static_cast<int>(page.size()) < kSyncPageSize) {
       break;
     }
   }
-  if (high > 0) {
+  if (!repair && high > 0) {
     store_.setLastSeq(high);
   }
   return stats;
@@ -790,15 +843,4 @@ Report Engine::serverReport(const Report &local) const {
     ln.projectId = store_.serverProjectId(ln.projectId);
   }
   return out;
-}
-
-qint64 Engine::mapServerProject(qint64 serverProjectId) {
-  if (serverProjectId <= 0) {
-    return 0;
-  }
-  if (auto p = store_.getProjectByServerId(serverProjectId)) {
-    return p->id;
-  }
-  qWarning() << "unknown server project on pull" << serverProjectId;
-  return serverProjectId;
 }
