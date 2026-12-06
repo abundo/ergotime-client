@@ -24,6 +24,7 @@
 
 #if defined(Q_OS_MACOS)
 #include <CoreFoundation/CoreFoundation.h>
+#include <IOKit/IOMessage.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
 #endif
 
