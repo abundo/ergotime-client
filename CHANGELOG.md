@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Fixed
+
+- A second start that uses the same data directory stops and says ErgoTime is already running. Closing the window into the tray still holds that lock. A crash does not.
+- When this computer and the server disagree on a report, a dialog shows both intervals. Keep this computer sends the local one. Use the server replaces the local one. Not now leaves the row flagged. The repair walk does not replace a flagged row before that choice.
+- Saving a report no longer writes an older server sequence over a newer one, and it does not clear a conflict. A running report was being flagged again every minute after a successful sync.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added

@@ -25,6 +25,12 @@ void refitCommentRowHeights(QTableWidget *table);
 bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
                       const QDate &defaultDate);
 
+// server is null when that copy could not be loaded. UseServer is not
+// returned in that case.
+enum class ConflictChoice { KeepLocal, UseServer, Later };
+ConflictChoice showConflictDialog(QWidget *parent, Store &store,
+                                  const Report &local, const Report *server);
+
 // Project column stays one line. The comment column edits as several lines.
 void configureProjectCommentTable(QTableWidget *table);
 

@@ -75,14 +75,27 @@ public:
                         const QDateTime &pushedModified,
                         const Report *adopted = nullptr);
   // The server refused this push because its copy changed. Stop sending the
-  // local row when it is still the copy that was refused, so the next pull
-  // can take the server report. A save that happened during the push stays
-  // dirty.
+  // local row when it is still the copy that was refused. A save that
+  // happened during the push stays dirty. The server body is stored beside
+  // the row so the user can choose.
   void holdReportForServer(qint64 localId, const QDateTime &pushedModified);
+  // Keep the server interval for a conflicted local row. Does not change the
+  // local start, stop, or comment. Moves seq forward when the server seq is
+  // newer.
+  void rememberServerCopy(qint64 localId, const Report &server);
+  std::optional<Report> serverCopy(qint64 localId);
+  std::vector<Report> listConflictedReports();
+  // Send the local interval. seqSeen is the server sequence shown to the
+  // user. Zero means that sequence is unknown, so the next push omits it and
+  // the server takes this copy.
+  void resolveConflictLocal(qint64 localId, qint64 seqSeen);
+  // Replace the local interval with the stored server copy. False when that
+  // copy was not stored.
+  bool resolveConflictServer(qint64 localId);
   ApplyResult applyServerReport(const Report &r);
   // A clean local row takes r when the start, stop, comment, or lines
-  // differ. A dirty row is left unchanged and is not flagged. A missing
-  // local row is not inserted.
+  // differ. A dirty row, and a row flagged conflict, is left unchanged.
+  // A missing local row is not inserted.
   ApplyResult repairCleanReport(const Report &r);
 
   qint64 lastSeq();
@@ -98,6 +111,8 @@ private:
   Conn connection();
   void migrate();
   bool needsSchemaCutover(Conn &c);
+
+  void forgetServerCopy(qint64 localId);
 
   QString path_;
   std::once_flag migrated_;

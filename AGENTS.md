@@ -36,7 +36,11 @@ Each layer talks only to the one under it.
 - Start and stop fall on a minute (seconds 0). A closed report is at least one
   minute. Stop is that later minute, so 12:20 for one minute is 12:20:00–12:21:00.
 - Times on the wire are UTC RFC3339 with whole seconds.
-- A dirty local report wins a conflict. The row is flagged, not overwritten.
+- One process owns a data directory. A second start is told ErgoTime is
+  already running and exits. A crash does not leave that lock held.
+- A conflict keeps the local report and a copy of the server report. The user
+  chooses which one to keep. Until then the local row is not pushed and is not
+  replaced. A save does not move the stored sequence backwards.
 - A clean local report takes the server's start, stop, comment, and lines when
   those differ, including when `seq` is unchanged. The push reply is copied
   onto the local row only when that row was not saved again during the push.

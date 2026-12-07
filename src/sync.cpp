@@ -241,6 +241,13 @@ public:
                         .object());
   }
 
+  WireReport getReport(qint64 serverId) {
+    return readWire(request(QStringLiteral("GET"),
+                            QStringLiteral("/api/reports/%1").arg(serverId),
+                            QByteArray())
+                        .object());
+  }
+
   WireReport updateReport(qint64 serverId, const Report &r) {
     return readWire(request(QStringLiteral("PUT"),
                             QStringLiteral("/api/reports/%1").arg(serverId),
@@ -818,6 +825,15 @@ Engine::PushStats Engine::pushOps() {
       }
       if (op.kind == OpKind::Update && status == 409) {
         store_.holdReportForServer(op.report.id, row.pushedModified);
+        if (op.report.serverId > 0) {
+          try {
+            const Report seen =
+                localizeReport(store_, api.getReport(op.report.serverId));
+            store_.rememberServerCopy(op.report.id, seen);
+          } catch (const std::exception &ex) {
+            qWarning() << "conflict fetch" << ex.what();
+          }
+        }
       } else if (op.kind == OpKind::Update && status == 400 &&
                  msg.contains(QStringLiteral("report is deleted"))) {
         // The server row is already gone. Keeping the local edit would

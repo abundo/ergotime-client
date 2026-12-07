@@ -62,6 +62,9 @@ private:
   void confirmStartDateChange();
   void refreshReports();
   void refreshSyncStatus();
+  // One dialog per flagged report. Not now is remembered until the conflict
+  // is gone. A sync that finishes while a dialog is open is offered after it.
+  void offerConflicts();
   void rebuildTray();
   void saveLayout();
   // OS shutdown, logout, or suspend. Saves the running report. When auto
@@ -116,4 +119,7 @@ private:
   QDate startDateBaseline_;
   bool dateConfirmOpen_ = false;
   QString lastSyncLine_;
+  bool offeringConflicts_ = false;
+  bool offerConflictsAgain_ = false;
+  std::vector<qint64> conflictLater_;
 };

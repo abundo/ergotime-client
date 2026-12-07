@@ -539,6 +539,17 @@ void migrateOn(QSqlDatabase db) {
                      "ON project(server_id) WHERE server_id > 0"),
       QStringLiteral("CREATE INDEX IF NOT EXISTS idx_report_line_report ON "
                      "report_line(report_id)"),
+      QStringLiteral("CREATE TABLE IF NOT EXISTS report_conflict ("
+                     "report_id INTEGER PRIMARY KEY, start TEXT NOT NULL, "
+                     "stop TEXT, comment TEXT NOT NULL DEFAULT '', "
+                     "customer_id INTEGER NOT NULL DEFAULT -1, "
+                     "project_id INTEGER NOT NULL DEFAULT -1, "
+                     "seq INTEGER NOT NULL DEFAULT 0)"),
+      QStringLiteral(
+          "CREATE TABLE IF NOT EXISTS report_conflict_line ("
+          "report_id INTEGER NOT NULL, project_id INTEGER NOT NULL, "
+          "comment TEXT NOT NULL DEFAULT '', position INTEGER NOT NULL "
+          "DEFAULT 0)"),
   };
   for (const QString &sql : stmts) {
     exec(sql);
@@ -1056,16 +1067,21 @@ void Store::saveReport(Report &r) {
   QSqlQuery q(c.db);
   // A running report is saved again while sync may have just stored a server
   // id on this row. An empty identity must not wipe that link.
+  // `conflict` and `seq` on the right are the values before this update.
+  // A conflict stays flagged and is not pushed until the user chooses.
+  // A save must not replace a newer sequence with the one the tracker still
+  // holds from the previous minute.
   q.prepare(QStringLiteral(
       "UPDATE report SET "
       "user_id=CASE WHEN ? > 0 THEN ? ELSE user_id END, "
       "project_id=?, start=?, stop=?, comment=?, modified=?, "
-      "seq=CASE WHEN ? > 0 THEN ? ELSE seq END, "
+      "seq=CASE WHEN conflict = 1 THEN seq WHEN ? > seq THEN ? ELSE seq END, "
       "deleted=?, "
       "server_id=CASE WHEN ? > 0 THEN ? ELSE server_id END, "
-      "updated=?, "
+      "updated=CASE WHEN conflict = 1 THEN 0 ELSE ? END, "
       "client_uuid=CASE WHEN ? != '' THEN ? ELSE client_uuid END, "
-      "conflict=?, customer_id=? WHERE _id=?"));
+      "conflict=CASE WHEN conflict = 1 THEN 1 ELSE ? END, "
+      "customer_id=? WHERE _id=?"));
   q.addBindValue(r.userId);
   q.addBindValue(r.userId);
   q.addBindValue(r.projectId);
@@ -1089,7 +1105,8 @@ void Store::saveReport(Report &r) {
   }
   QSqlQuery back(c.db);
   back.prepare(QStringLiteral(
-      "SELECT server_id, seq, user_id, client_uuid FROM report WHERE _id=?"));
+      "SELECT server_id, seq, user_id, client_uuid, conflict, updated "
+      "FROM report WHERE _id=?"));
   back.addBindValue(r.id);
   if (!back.exec()) {
     fail(back, QStringLiteral("read report identity"));
@@ -1102,6 +1119,8 @@ void Store::saveReport(Report &r) {
     if (!uuid.isEmpty()) {
       r.clientUuid = uuid;
     }
+    r.conflict = back.value(4).toInt() != 0;
+    r.updated = back.value(5).toInt() != 0;
   }
   writeLines(c.db, r);
 }
@@ -1212,6 +1231,7 @@ std::optional<Report> Store::getReportByClientUuid(const QString &uuid) {
 }
 
 void Store::hardDeleteReport(qint64 id) {
+  forgetServerCopy(id);
   Conn c = connection();
   QSqlQuery lines(c.db);
   lines.prepare(QStringLiteral("DELETE FROM report_line WHERE report_id = ?"));
@@ -1331,10 +1351,27 @@ ApplyResult Store::applyServerReport(const Report &r) {
     }
     return res;
   }
-  if (existing && existing->updated) {
+  if (existing && (existing->updated || existing->conflict)) {
     QString cu = existing->clientUuid;
     if (cu.isEmpty()) {
       cu = r.clientUuid;
+    }
+    if (sameBody(*existing, r)) {
+      QSqlQuery q(c.db);
+      q.prepare(QStringLiteral(
+          "UPDATE report SET server_id=?, seq=?, user_id=?, client_uuid=?, "
+          "conflict=0, updated=0 WHERE _id=?"));
+      q.addBindValue(r.serverId);
+      q.addBindValue(r.seq);
+      q.addBindValue(r.userId);
+      q.addBindValue(sqlText(cu));
+      q.addBindValue(existing->id);
+      if (!q.exec()) {
+        fail(q, QStringLiteral("clear matching conflict"));
+      }
+      forgetServerCopy(existing->id);
+      res.action = QStringLiteral("update");
+      return res;
     }
     QSqlQuery q(c.db);
     q.prepare(QStringLiteral("UPDATE report SET server_id=?, seq=?, user_id=?, "
@@ -1347,6 +1384,7 @@ ApplyResult Store::applyServerReport(const Report &r) {
     if (!q.exec()) {
       fail(q, QStringLiteral("keep dirty"));
     }
+    rememberServerCopy(existing->id, r);
     res.action = QStringLiteral("skip_dirty");
     res.conflict = true;
     return res;
@@ -1375,6 +1413,7 @@ ApplyResult Store::applyServerReport(const Report &r) {
     Report stored = r;
     stored.id = existing->id;
     writeLines(c.db, stored);
+    forgetServerCopy(existing->id);
     res.action = res.linked ? QStringLiteral("link") : QStringLiteral("update");
     return res;
   }
@@ -1412,8 +1451,9 @@ ApplyResult Store::repairCleanReport(const Report &r) {
   if (!existing && !r.clientUuid.isEmpty()) {
     existing = getReportByClientUuid(r.clientUuid);
   }
-  if (!existing || existing->updated) {
+  if (!existing || existing->updated || existing->conflict) {
     // Missing rows are the incremental pull's job. A dirty row still pushes.
+    // A conflict keeps the local interval until it is saved and pushed.
     res.action = QStringLiteral("noop");
     return res;
   }
@@ -1565,6 +1605,199 @@ void Store::recordSyncResult(bool ok, const QString &message) {
   if (!q.exec()) {
     fail(q, QStringLiteral("record sync"));
   }
+}
+
+void Store::forgetServerCopy(qint64 localId) {
+  if (localId <= 0) {
+    return;
+  }
+  Conn c = connection();
+  QSqlQuery lines(c.db);
+  lines.prepare(
+      QStringLiteral("DELETE FROM report_conflict_line WHERE report_id = ?"));
+  lines.addBindValue(localId);
+  if (!lines.exec()) {
+    fail(lines, QStringLiteral("clear conflict lines"));
+  }
+  QSqlQuery q(c.db);
+  q.prepare(QStringLiteral("DELETE FROM report_conflict WHERE report_id = ?"));
+  q.addBindValue(localId);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("clear conflict"));
+  }
+}
+
+void Store::rememberServerCopy(qint64 localId, const Report &server) {
+  if (localId <= 0 || !server.start.isValid()) {
+    return;
+  }
+  forgetServerCopy(localId);
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  q.prepare(QStringLiteral(
+      "INSERT INTO report_conflict (report_id, start, stop, comment, "
+      "customer_id, project_id, seq) VALUES (?, ?, ?, ?, ?, ?, ?)"));
+  q.addBindValue(localId);
+  q.addBindValue(formatTime(server.start));
+  q.addBindValue(stopBind(server.stop));
+  q.addBindValue(sqlText(server.comment));
+  q.addBindValue(server.customerId);
+  q.addBindValue(server.projectId);
+  q.addBindValue(server.seq);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("store conflict"));
+  }
+  std::vector<ReportLine> lines = server.lines;
+  if (lines.empty() && server.projectId > 0) {
+    ReportLine ln;
+    ln.projectId = server.projectId;
+    ln.comment = server.comment;
+    lines.push_back(ln);
+  }
+  for (int i = 0; i < static_cast<int>(lines.size()); ++i) {
+    QSqlQuery ins(c.db);
+    ins.prepare(QStringLiteral(
+        "INSERT INTO report_conflict_line (report_id, project_id, comment, "
+        "position) VALUES (?, ?, ?, ?)"));
+    ins.addBindValue(localId);
+    ins.addBindValue(lines[static_cast<size_t>(i)].projectId);
+    ins.addBindValue(sqlText(lines[static_cast<size_t>(i)].comment));
+    ins.addBindValue(i);
+    if (!ins.exec()) {
+      fail(ins, QStringLiteral("store conflict line"));
+    }
+  }
+  if (server.seq > 0) {
+    QSqlQuery seq(c.db);
+    seq.prepare(QStringLiteral(
+        "UPDATE report SET seq = CASE WHEN ? > seq THEN ? ELSE seq END "
+        "WHERE _id = ?"));
+    seq.addBindValue(server.seq);
+    seq.addBindValue(server.seq);
+    seq.addBindValue(localId);
+    if (!seq.exec()) {
+      fail(seq, QStringLiteral("store conflict seq"));
+    }
+  }
+}
+
+std::optional<Report> Store::serverCopy(qint64 localId) {
+  if (localId <= 0) {
+    return std::nullopt;
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  q.prepare(QStringLiteral(
+      "SELECT start, stop, comment, customer_id, project_id, seq "
+      "FROM report_conflict WHERE report_id = ?"));
+  q.addBindValue(localId);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("read conflict"));
+  }
+  if (!q.next()) {
+    return std::nullopt;
+  }
+  Report r;
+  r.id = localId;
+  r.start = parseTime(q.value(0).toString());
+  const QString stop = q.value(1).toString();
+  if (!stop.isEmpty()) {
+    r.stop = parseTime(stop);
+  }
+  r.comment = q.value(2).toString();
+  r.customerId = q.value(3).toLongLong();
+  r.projectId = q.value(4).toLongLong();
+  r.seq = q.value(5).toLongLong();
+  QSqlQuery lines(c.db);
+  lines.prepare(
+      QStringLiteral("SELECT project_id, comment FROM report_conflict_line "
+                     "WHERE report_id = ? ORDER BY position"));
+  lines.addBindValue(localId);
+  if (!lines.exec()) {
+    fail(lines, QStringLiteral("read conflict lines"));
+  }
+  while (lines.next()) {
+    ReportLine ln;
+    ln.projectId = lines.value(0).toLongLong();
+    ln.comment = lines.value(1).toString();
+    r.lines.push_back(ln);
+  }
+  if (r.lines.empty() && r.projectId > 0) {
+    ReportLine ln;
+    ln.projectId = r.projectId;
+    ln.comment = r.comment;
+    r.lines.push_back(ln);
+  }
+  return r;
+}
+
+std::vector<Report> Store::listConflictedReports() {
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  if (!q.exec(QStringLiteral("SELECT ") + QLatin1String(kReportCols) +
+              QStringLiteral(" FROM report WHERE conflict = 1 AND deleted = 0 "
+                             "ORDER BY start"))) {
+    fail(q, QStringLiteral("list conflicts"));
+  }
+  std::vector<Report> out;
+  while (q.next()) {
+    out.push_back(readReport(q));
+  }
+  for (Report &r : out) {
+    loadLines(c.db, r);
+  }
+  return out;
+}
+
+void Store::resolveConflictLocal(qint64 localId, qint64 seqSeen) {
+  if (localId <= 0) {
+    return;
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  q.prepare(
+      QStringLiteral("UPDATE report SET conflict = 0, updated = 1, seq = ? "
+                     "WHERE _id = ? AND conflict = 1"));
+  q.addBindValue(seqSeen > 0 ? seqSeen : 0);
+  q.addBindValue(localId);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("keep local conflict"));
+  }
+  forgetServerCopy(localId);
+}
+
+bool Store::resolveConflictServer(qint64 localId) {
+  auto snap = serverCopy(localId);
+  auto local = getReport(localId);
+  if (!snap || !local || !local->conflict) {
+    return false;
+  }
+  Conn c = connection();
+  QSqlQuery q(c.db);
+  q.prepare(QStringLiteral(
+      "UPDATE report SET project_id=?, customer_id=?, start=?, stop=?, "
+      "comment=?, seq=?, conflict=0, updated=0, deleted=0 WHERE _id=?"));
+  const qint64 projectId =
+      snap->projectId > 0 ? snap->projectId : local->projectId;
+  const qint64 customerId =
+      snap->customerId > 0 ? snap->customerId : local->customerId;
+  q.addBindValue(projectId);
+  q.addBindValue(customerId);
+  q.addBindValue(formatTime(snap->start));
+  q.addBindValue(stopBind(snap->stop));
+  q.addBindValue(sqlText(snap->comment));
+  q.addBindValue(snap->seq > 0 ? snap->seq : local->seq);
+  q.addBindValue(localId);
+  if (!q.exec()) {
+    fail(q, QStringLiteral("take server conflict"));
+  }
+  Report stored = *snap;
+  stored.id = localId;
+  stored.projectId = projectId;
+  stored.comment = sqlText(snap->comment);
+  writeLines(c.db, stored);
+  forgetServerCopy(localId);
+  return true;
 }
 
 int Store::countConflicts() {

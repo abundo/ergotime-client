@@ -114,7 +114,7 @@ public:
 QString syncFlags(const Report &r) {
   QString s;
   if (r.conflict) {
-    s += QStringLiteral("CONFLICT (server copy kept; save again to push) ");
+    s += QStringLiteral("CONFLICT (choose this computer or the server) ");
   }
   if (r.serverId > 0) {
     s += QStringLiteral("on server(%1) ").arg(r.serverId);
@@ -873,4 +873,101 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
   });
   dlg.exec();
   return saved;
+}
+
+ConflictChoice showConflictDialog(QWidget *parent, Store &store,
+                                  const Report &local, const Report *server) {
+  const auto customers = store.customerNames();
+  const auto projects = store.projectNames();
+  auto nameOf = [](const std::vector<std::pair<qint64, QString>> &names,
+                   qint64 id) {
+    for (const auto &n : names) {
+      if (n.first == id) {
+        return n.second;
+      }
+    }
+    return QString();
+  };
+  auto describe = [&](const Report &r) {
+    const QString start =
+        r.start.toLocalTime().toString(QStringLiteral("HH:mm"));
+    const QString stop =
+        r.stop ? r.stop->toLocalTime().toString(QStringLiteral("HH:mm"))
+               : QStringLiteral("running");
+    const QDateTime end = r.stop ? *r.stop : QDateTime::currentDateTime();
+    QStringList notes;
+    if (r.lines.empty()) {
+      const QString project = nameOf(projects, r.projectId);
+      if (!project.isEmpty()) {
+        notes << project;
+      }
+      if (!r.comment.trimmed().isEmpty()) {
+        notes << r.comment.trimmed();
+      }
+    } else {
+      const bool sole = r.lines.size() == 1;
+      for (const ReportLine &ln : r.lines) {
+        const QString project = nameOf(projects, ln.projectId);
+        const QString comment = !ln.comment.trimmed().isEmpty()
+                                    ? ln.comment.trimmed()
+                                    : (sole ? r.comment.trimmed() : QString());
+        if (project.isEmpty()) {
+          if (!comment.isEmpty()) {
+            notes << comment;
+          }
+        } else if (comment.isEmpty()) {
+          notes << project;
+        } else {
+          notes << project + QStringLiteral(": ") + comment;
+        }
+      }
+    }
+    QString text = nameOf(customers, r.customerId);
+    if (!text.isEmpty()) {
+      text += QLatin1Char('\n');
+    }
+    text += QStringLiteral("%1 – %2 (%3)")
+                .arg(start, stop, formatDurationHm(r.durationMs(end)));
+    if (!notes.isEmpty()) {
+      QString note = notes.join(QStringLiteral("\n"));
+      if (note.size() > 240) {
+        note = note.left(240) + QStringLiteral("…");
+      }
+      text += QLatin1Char('\n') + note;
+    }
+    return text;
+  };
+
+  QMessageBox box(parent);
+  box.setIcon(QMessageBox::Question);
+  box.setWindowTitle(QStringLiteral("Report conflict"));
+  box.setText(QStringLiteral("This computer and the server have different "
+                             "times for the same report."));
+  QString info = QStringLiteral("This computer\n%1").arg(describe(local));
+  if (server != nullptr) {
+    info += QStringLiteral("\n\nServer\n%1").arg(describe(*server));
+  } else {
+    info += QStringLiteral(
+        "\n\nThe server copy could not be loaded. Keeping this computer "
+        "replaces whatever is on the server.");
+  }
+  box.setInformativeText(info);
+  auto *keep = box.addButton(QStringLiteral("Keep this computer"),
+                             QMessageBox::AcceptRole);
+  QPushButton *useServer = nullptr;
+  if (server != nullptr) {
+    useServer = box.addButton(QStringLiteral("Use the server"),
+                              QMessageBox::DestructiveRole);
+  }
+  auto *later =
+      box.addButton(QStringLiteral("Not now"), QMessageBox::RejectRole);
+  box.setDefaultButton(later);
+  box.exec();
+  if (box.clickedButton() == keep) {
+    return ConflictChoice::KeepLocal;
+  }
+  if (useServer != nullptr && box.clickedButton() == useServer) {
+    return ConflictChoice::UseServer;
+  }
+  return ConflictChoice::Later;
 }

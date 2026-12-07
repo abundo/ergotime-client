@@ -208,6 +208,7 @@ MainWindow::MainWindow(Settings &settings, Store &store, Engine &engine,
       refreshCatalog();
     }
     refreshReports();
+    offerConflicts();
   });
 
   const Config cfg = settings_.get();
@@ -243,6 +244,7 @@ MainWindow::MainWindow(Settings &settings, Store &store, Engine &engine,
   if (cfg.autoSync) {
     syncNow();
   }
+  QTimer::singleShot(0, this, [this] { offerConflicts(); });
 }
 
 MainWindow::~MainWindow() {
@@ -665,6 +667,78 @@ void MainWindow::quitApp() {
   qApp->quit();
 }
 
+void MainWindow::offerConflicts() {
+  if (quitting_ || osEnding_) {
+    return;
+  }
+  if (offeringConflicts_) {
+    offerConflictsAgain_ = true;
+    return;
+  }
+  offeringConflicts_ = true;
+  do {
+    offerConflictsAgain_ = false;
+    std::vector<Report> rows;
+    try {
+      rows = store_.listConflictedReports();
+    } catch (const std::exception &ex) {
+      qWarning() << "list conflicts" << ex.what();
+      break;
+    }
+    std::vector<qint64> still;
+    still.reserve(rows.size());
+    for (const Report &local : rows) {
+      still.push_back(local.id);
+      if (std::find(conflictLater_.begin(), conflictLater_.end(), local.id) !=
+          conflictLater_.end()) {
+        continue;
+      }
+      std::optional<Report> server;
+      try {
+        server = store_.serverCopy(local.id);
+      } catch (const std::exception &ex) {
+        qWarning() << "conflict copy" << ex.what();
+      }
+      const Report *serverPtr = server ? &*server : nullptr;
+      const ConflictChoice choice =
+          showConflictDialog(this, store_, local, serverPtr);
+      try {
+        if (choice == ConflictChoice::Later) {
+          conflictLater_.push_back(local.id);
+        } else if (choice == ConflictChoice::KeepLocal) {
+          store_.resolveConflictLocal(local.id, server ? server->seq : 0);
+          refreshReports();
+          if (settings_.get().autoSync) {
+            syncNow();
+          }
+        } else if (choice == ConflictChoice::UseServer) {
+          const Report *running = tracker_.report();
+          const bool tracking = running != nullptr && running->id == local.id;
+          if (tracking) {
+            tracker_.abandon();
+          }
+          if (!store_.resolveConflictServer(local.id) && tracking) {
+            qWarning() << "server copy missing after the choice";
+          }
+          refreshReports();
+        }
+      } catch (const std::exception &ex) {
+        QMessageBox::critical(this, QStringLiteral("Report conflict"),
+                              QString::fromUtf8(ex.what()));
+      }
+    }
+    std::vector<qint64> kept;
+    for (qint64 id : conflictLater_) {
+      if (std::find(still.begin(), still.end(), id) != still.end() &&
+          std::find(kept.begin(), kept.end(), id) == kept.end()) {
+        kept.push_back(id);
+      }
+    }
+    conflictLater_ = std::move(kept);
+  } while (offerConflictsAgain_);
+  offeringConflicts_ = false;
+}
+
 void MainWindow::syncNow() {
   spawn([this] {
     try {
@@ -683,6 +757,7 @@ void MainWindow::syncNow() {
             refreshCatalog();
           }
           refreshReports();
+          offerConflicts();
         },
         Qt::QueuedConnection);
   });
