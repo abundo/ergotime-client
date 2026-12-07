@@ -24,6 +24,7 @@
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSessionManager>
@@ -177,6 +178,25 @@ MainWindow::MainWindow(Settings &settings, Store &store, Engine &engine,
                        Tracker &tracker, QWidget *parent)
     : QMainWindow(parent), settings_(settings), store_(store), engine_(engine),
       tracker_(tracker) {
+  update_ = new UpdateClient(this);
+  connect(update_, &UpdateClient::checkFinished, this,
+          &MainWindow::onUpdateChecked);
+  connect(update_, &UpdateClient::downloadFinished, this,
+          &MainWindow::onUpdateDownloaded);
+  connect(update_, &UpdateClient::downloadProgress, this,
+          [this](qint64 got, qint64 total) {
+            if (updateProgress_ == nullptr) {
+              return;
+            }
+            if (total <= 0) {
+              updateProgress_->setRange(0, 0);
+              return;
+            }
+            updateProgress_->setRange(0, 1000);
+            const qint64 scaled = (got * 1000) / total;
+            updateProgress_->setValue(scaled > 1000 ? 1000
+                                                    : static_cast<int>(scaled));
+          });
   setWindowIcon(stateIcon(TrackerState::Inactive));
   buildUi();
 
@@ -363,6 +383,8 @@ void MainWindow::buildUi() {
     engine_.restartPeriodic();
     qInfo() << "Settings saved";
   });
+  connect(form.actionCheckUpdates, &QAction::triggered, this,
+          [this] { beginUpdateCheck(true); });
   connect(form.actionAbout, &QAction::triggered, this, [this] {
     QMessageBox::about(
         this, QStringLiteral("About ErgoTime"),
@@ -662,6 +684,133 @@ void MainWindow::copyLogSelection() {
   QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
 }
 
+void MainWindow::beginUpdateCheck(bool interactive) {
+  if (!interactive &&
+      (!ergotimeIsReleaseBuild() || !settings_.get().checkForUpdates)) {
+    return;
+  }
+  if (!ergotimeIsReleaseBuild()) {
+    QMessageBox::information(
+        this, QStringLiteral("Update"),
+        QStringLiteral("This is a development build. Updates install only "
+                       "into a release build."));
+    return;
+  }
+  if (!update_->supportedSystem()) {
+    if (interactive) {
+      QMessageBox::warning(
+          this, QStringLiteral("Update"),
+          QStringLiteral("There is no release build for this system."));
+    }
+    return;
+  }
+  if (update_->busy()) {
+    if (interactive) {
+      QMessageBox::information(
+          this, QStringLiteral("Update"),
+          QStringLiteral("An update is already in progress."));
+    }
+    return;
+  }
+  updateInteractive_ = interactive;
+  update_->checkLatest();
+}
+
+void MainWindow::closeUpdateProgress() {
+  if (updateProgress_ == nullptr) {
+    return;
+  }
+  QSignalBlocker block(updateProgress_);
+  updateProgress_->hide();
+  updateProgress_->deleteLater();
+  updateProgress_ = nullptr;
+}
+
+void MainWindow::onUpdateChecked(UpdateResult result) {
+  if (!result.ok) {
+    if (updateInteractive_ && !result.canceled) {
+      QMessageBox::warning(this, QStringLiteral("Update"), result.message);
+    } else if (!result.canceled) {
+      qInfo().noquote() << "Update:" << result.message;
+    }
+    return;
+  }
+  if (!result.newer) {
+    if (updateInteractive_) {
+      QMessageBox::information(this, QStringLiteral("Update"), result.message);
+    }
+    return;
+  }
+  qInfo().noquote() << "Update:" << result.message;
+  if (!update_->canReplaceInstall()) {
+    const QString text =
+        QStringLiteral("ErgoTime %1 is available. This copy cannot replace %2.")
+            .arg(result.version, update_->installPath());
+    qInfo().noquote() << "Update:" << text;
+    QMessageBox::warning(this, QStringLiteral("Update"), text);
+    return;
+  }
+  if (!updateInteractive_) {
+    const auto answer = QMessageBox::question(
+        this, QStringLiteral("Update"),
+        QStringLiteral("ErgoTime %1 is available. Download and install it?")
+            .arg(result.version),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+    if (answer != QMessageBox::Yes) {
+      return;
+    }
+  }
+  closeUpdateProgress();
+  updateProgress_ = new QProgressDialog(this);
+  updateProgress_->setWindowTitle(QStringLiteral("Update"));
+  updateProgress_->setLabelText(
+      QStringLiteral("Downloading ErgoTime %1…").arg(result.version));
+  updateProgress_->setCancelButtonText(QStringLiteral("Cancel"));
+  updateProgress_->setRange(0, 0);
+  updateProgress_->setMinimumDuration(0);
+  updateProgress_->setAutoClose(false);
+  updateProgress_->setAutoReset(false);
+  updateProgress_->setWindowModality(Qt::WindowModal);
+  connect(updateProgress_, &QProgressDialog::canceled, update_,
+          &UpdateClient::cancel);
+  updateProgress_->show();
+  update_->download(result.version);
+}
+
+void MainWindow::onUpdateDownloaded(UpdateResult result) {
+  closeUpdateProgress();
+  if (result.canceled) {
+    qInfo() << "Update: canceled";
+    return;
+  }
+  if (!result.ok) {
+    QMessageBox::warning(this, QStringLiteral("Update"), result.message);
+    qWarning().noquote() << "Update:" << result.message;
+    return;
+  }
+  QMessageBox box(this);
+  box.setIcon(QMessageBox::Question);
+  box.setWindowTitle(QStringLiteral("Update"));
+  box.setText(QStringLiteral("ErgoTime %1 is ready. Restart to update?")
+                  .arg(result.version));
+  box.setInformativeText(QStringLiteral("The running report is saved first."));
+  auto *restart = box.addButton(QStringLiteral("Restart to update"),
+                                QMessageBox::AcceptRole);
+  box.addButton(QStringLiteral("Later"), QMessageBox::RejectRole);
+  box.setDefaultButton(restart);
+  box.exec();
+  if (box.clickedButton() != restart) {
+    update_->discard();
+    return;
+  }
+  QString error;
+  if (!update_->commitForRestart(&error)) {
+    QMessageBox::warning(this, QStringLiteral("Update"), error);
+    return;
+  }
+  quitApp();
+}
+
 void MainWindow::quitApp() {
   quitting_ = true;
   saveLayout();
@@ -750,6 +899,10 @@ void MainWindow::offerConflicts() {
     conflictLater_ = std::move(kept);
   } while (offerConflictsAgain_);
   offeringConflicts_ = false;
+  if (!startupUpdateQueued_ && !quitting_ && !osEnding_) {
+    startupUpdateQueued_ = true;
+    QTimer::singleShot(0, this, [this] { beginUpdateCheck(false); });
+  }
 }
 
 void MainWindow::syncNow() {

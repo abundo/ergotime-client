@@ -26,6 +26,7 @@ Config defaults() {
   c.serverUrl = QStringLiteral("http://localhost:8080");
   const QString user = qEnvironmentVariable("USER");
   c.username = user.isEmpty() ? qEnvironmentVariable("USERNAME") : user;
+  c.checkForUpdates = ergotimeIsReleaseBuild();
   return c;
 }
 
@@ -76,6 +77,8 @@ Settings::Settings() {
   loaded.reportSyncIntervalSec =
       o.value(QStringLiteral("report_sync_interval_sec")).toInt(0);
   loaded.autoSync = o.value(QStringLiteral("auto_sync")).toBool(false);
+  loaded.checkForUpdates =
+      o.value(QStringLiteral("check_for_updates")).toBool(cfg.checkForUpdates);
   loaded.recentCustomerIds =
       readIds(o.value(QStringLiteral("recent_customer_ids")).toArray());
   loaded.windowGeometry = QByteArray::fromBase64(
@@ -187,6 +190,7 @@ void Settings::saveLocked() {
   o.insert(QStringLiteral("report_sync_interval_sec"),
            cfg_.reportSyncIntervalSec);
   o.insert(QStringLiteral("auto_sync"), cfg_.autoSync);
+  o.insert(QStringLiteral("check_for_updates"), cfg_.checkForUpdates);
   if (!cfg_.recentCustomerIds.isEmpty()) {
     QJsonArray ids;
     for (qint64 id : cfg_.recentCustomerIds) {

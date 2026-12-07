@@ -11,19 +11,23 @@ that fits cleanly now. Go on only once they've chosen.
 
 ## Layers
 
-`main` wires settings, the store, the sync engine, the tracker, and the window.
-Each layer talks only to the one under it.
+`main` wires settings, the store, the sync engine, the tracker, the update
+client, and the window. Each layer talks only to the one under it.
 
 - `domain` is the shared types: customer, project, report, report line, times.
 - `store` is the only SQLite access. Schema matches the Go client so a release
   build can share `~/.ergotime2/ergotime.db`. A version string with a git SHA-1
   uses `~/.ergotime2-dev`.
-- `sync` (`Engine`) is the only HTTP. It pushes pending ops, pulls by `seq`,
-  re-reads reports it already has, and pulls the catalog.
+- `sync` (`Engine`) is the only HTTP to the ErgoTime server. It pushes pending
+  ops, pulls by `seq`, re-reads reports it already has, and pulls the catalog.
+- `update` (`UpdateClient`) is the only HTTP to GitHub. A release build may
+  replace itself from the `vX.Y.Z` assets after `SHA256SUMS` matches. It does
+  not open the store or the sync protocol.
 - `tracker` starts and stops the running report and applies the idle timeout.
   `idle` is the platform probe and returns milliseconds, nothing else.
 - `dialogs` and `mainwindow` draw the Qt widgets defined in `src/ui` and call
-  the store, engine, and tracker. They do not open SQL or HTTP themselves.
+  the store, engine, tracker, and update client. They do not open SQL or HTTP
+  themselves.
   Layout lives in the Designer forms. Behavior stays in the C++ files.
 
 ## Invariants

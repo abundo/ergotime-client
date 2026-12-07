@@ -4,6 +4,7 @@
 #include "store.hpp"
 #include "sync.hpp"
 #include "tracker.hpp"
+#include "update.hpp"
 
 #include <QDate>
 #include <QMainWindow>
@@ -20,6 +21,7 @@ class QDateTimeEdit;
 class QLabel;
 class QListWidget;
 class QMenu;
+class QProgressDialog;
 class QPushButton;
 class QSplitter;
 class QTableWidget;
@@ -67,6 +69,10 @@ private:
   // One dialog per flagged report. Not now is remembered until the conflict
   // is gone. A sync that finishes while a dialog is open is offered after it.
   void offerConflicts();
+  void beginUpdateCheck(bool interactive);
+  void onUpdateChecked(UpdateResult result);
+  void onUpdateDownloaded(UpdateResult result);
+  void closeUpdateProgress();
   void rebuildTray();
   void saveLayout();
   // OS shutdown, logout, or suspend. Saves the running report. When auto
@@ -83,6 +89,7 @@ private:
   Store &store_;
   Engine &engine_;
   Tracker &tracker_;
+  UpdateClient *update_ = nullptr;
 
   QSplitter *splitter_ = nullptr;
   QSplitter *trackSplitter_ = nullptr;
@@ -105,6 +112,7 @@ private:
 
   QSystemTrayIcon *tray_ = nullptr;
   QMenu *trayMenu_ = nullptr;
+  QProgressDialog *updateProgress_ = nullptr;
 
   std::mutex workersMu_;
   std::vector<std::thread> workers_;
@@ -123,6 +131,8 @@ private:
   bool dateConfirmOpen_ = false;
   QString lastSyncLine_;
   bool offeringConflicts_ = false;
+  bool startupUpdateQueued_ = false;
+  bool updateInteractive_ = false;
   bool offerConflictsAgain_ = false;
   std::vector<qint64> conflictLater_;
 };

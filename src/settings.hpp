@@ -18,6 +18,9 @@ struct Config {
   int activitySyncIntervalSec = 600;
   int reportSyncIntervalSec = 600;
   bool autoSync = false;
+  // Missing from an old config.json. A release build turns this on.
+  // A development build leaves it off and does not replace its own binary.
+  bool checkForUpdates = false;
   QVector<qint64> recentCustomerIds;
   QByteArray windowGeometry;
   QByteArray splitterState;

@@ -27,6 +27,7 @@ set(ERGOTIME_SOURCES
     src/sync.cpp
     src/dialogs.cpp
     src/session.cpp
+    src/update.cpp
     src/mainwindow.cpp
     src/version.cpp
     src/ui/mainwindow.ui

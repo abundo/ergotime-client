@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- Help → Check for updates looks up the latest GitHub release. A release build does this on startup. A development build does not. The new file is installed only when it matches the release `SHA256SUMS`, and only if this copy can replace its own executable. Restart to update saves the running report and starts the new binary.
+
 ### Fixed
 
 - Changing the customer of a running report moves that time onto the new customer. The server was keeping the interval on the customer it started on, and the client treated the change as a conflict. Choosing the customer in the main window does this as well. The edit dialog does too. The move is sent even when the comment is rewritten onto the new customer's projects.

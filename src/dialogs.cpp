@@ -570,6 +570,7 @@ showSettingsDialog(QWidget *parent, const Config &cfg,
     previewAppearance();
   });
 
+  ui.checkUpdates->setChecked(cfg.checkForUpdates);
   ui.usernameEdit->setText(cfg.username);
   ui.passwordEdit->setText(cfg.password);
   ui.idleSpin->setValue(cfg.idleTimeoutSec);
@@ -589,6 +590,7 @@ showSettingsDialog(QWidget *parent, const Config &cfg,
     return std::nullopt;
   }
   Config out = cfg;
+  out.checkForUpdates = ui.checkUpdates->isChecked();
   out.username = ui.usernameEdit->text();
   out.password = ui.passwordEdit->text();
   out.idleTimeoutSec = ui.idleSpin->value();

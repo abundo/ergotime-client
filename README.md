@@ -92,3 +92,4 @@ A tag `v*` also publishes those files on a GitHub release. The first run compile
 - Local reports for the selected day, create / edit / delete
 - Catalog sync and report sync (batch push, per-report fallback, seq pull, local-wins conflict flag)
 - Settings dialog written back to the shared `config.json`
+- Help → Check for updates. A release build checks on startup. The download is installed only when its SHA-256 matches the release `SHA256SUMS` file, and only when the program can replace its own file. Restart to update saves the running report and starts the new binary.

@@ -531,6 +531,8 @@
     <property name="title">
      <string>&amp;Help</string>
     </property>
+    <addaction name="actionCheckUpdates"/>
+    <addaction name="separator"/>
     <addaction name="actionAbout"/>
     <addaction name="actionAboutQt"/>
    </widget>
@@ -551,6 +553,11 @@
   <action name="actionSettings">
    <property name="text">
     <string>Settings…</string>
+   </property>
+  </action>
+  <action name="actionCheckUpdates">
+   <property name="text">
+    <string>Check for updates</string>
    </property>
   </action>
   <action name="actionAbout">
