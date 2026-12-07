@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ### Fixed
 
+- Changing the customer of a running report moves that time onto the new customer. The server was keeping the interval on the customer it started on, and the client treated the change as a conflict. Choosing the customer in the main window does this as well. The edit dialog does too. The move is sent even when the comment is rewritten onto the new customer's projects.
 - A second start that uses the same data directory stops and says ErgoTime is already running. Closing the window into the tray still holds that lock. A crash does not.
 - When this computer and the server disagree on a report, a dialog shows both intervals. Keep this computer sends the local one. Use the server replaces the local one. Not now leaves the row flagged. The repair walk does not replace a flagged row before that choice.
 - Saving a report no longer writes an older server sequence over a newer one, and it does not clear a conflict. A running report was being flagged again every minute after a successful sync.

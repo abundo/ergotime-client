@@ -54,6 +54,8 @@ private:
   void fillCommentTable(qint64 customerId, qint64 anchorId,
                         const Report *commentsFrom = nullptr);
   void applyEditedRunningReport(const Report &saved);
+  void reassignRunningCustomer(qint64 customerId);
+  void selectCustomer(qint64 customerId);
   void pushDraft();
   void beginTracking();
   void applyStartAdjustment();
@@ -110,6 +112,7 @@ private:
   bool quitting_ = false;
   bool osEnding_ = false;
   bool listsLocked_ = false;
+  bool customerPickGuard_ = false;
   qint64 lockedCust_ = 0;
   qint64 lockedProj_ = 0;
   bool commentEdit_ = false;

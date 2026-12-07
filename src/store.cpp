@@ -1064,23 +1064,29 @@ void Store::saveReport(Report &r) {
   r.updated = true;
   r.conflict = false;
   r.comment = sqlText(r.comment);
+  if (r.userEdit) {
+    // The person changed this row. Drop the server copy the conflict dialog
+    // was holding so the new customer is what gets pushed.
+    forgetServerCopy(r.id);
+  }
   QSqlQuery q(c.db);
   // A running report is saved again while sync may have just stored a server
   // id on this row. An empty identity must not wipe that link.
   // `conflict` and `seq` on the right are the values before this update.
-  // A conflict stays flagged and is not pushed until the user chooses.
-  // A save must not replace a newer sequence with the one the tracker still
-  // holds from the previous minute.
+  // The minute timer must not clear a conflict or roll the sequence back.
+  // A user edit is the choice: it is pushed, including a new customer.
+  const int userEdit = r.userEdit ? 1 : 0;
   q.prepare(QStringLiteral(
       "UPDATE report SET "
       "user_id=CASE WHEN ? > 0 THEN ? ELSE user_id END, "
       "project_id=?, start=?, stop=?, comment=?, modified=?, "
-      "seq=CASE WHEN conflict = 1 THEN seq WHEN ? > seq THEN ? ELSE seq END, "
+      "seq=CASE WHEN conflict = 1 AND ? = 0 THEN seq WHEN ? > seq THEN ? ELSE "
+      "seq END, "
       "deleted=?, "
       "server_id=CASE WHEN ? > 0 THEN ? ELSE server_id END, "
-      "updated=CASE WHEN conflict = 1 THEN 0 ELSE ? END, "
+      "updated=CASE WHEN ? = 1 THEN 1 WHEN conflict = 1 THEN 0 ELSE ? END, "
       "client_uuid=CASE WHEN ? != '' THEN ? ELSE client_uuid END, "
-      "conflict=CASE WHEN conflict = 1 THEN 1 ELSE ? END, "
+      "conflict=CASE WHEN ? = 1 THEN 0 WHEN conflict = 1 THEN 1 ELSE ? END, "
       "customer_id=? WHERE _id=?"));
   q.addBindValue(r.userId);
   q.addBindValue(r.userId);
@@ -1089,14 +1095,17 @@ void Store::saveReport(Report &r) {
   q.addBindValue(stopBind(r.stop));
   q.addBindValue(r.comment);
   q.addBindValue(formatTime(r.modified));
+  q.addBindValue(userEdit);
   q.addBindValue(r.seq);
   q.addBindValue(r.seq);
   q.addBindValue(b(r.deleted));
   q.addBindValue(r.serverId);
   q.addBindValue(r.serverId);
+  q.addBindValue(userEdit);
   q.addBindValue(b(r.updated));
   q.addBindValue(r.clientUuid);
   q.addBindValue(r.clientUuid);
+  q.addBindValue(userEdit);
   q.addBindValue(b(r.conflict));
   q.addBindValue(r.customerId);
   q.addBindValue(r.id);
@@ -1268,6 +1277,21 @@ void Store::markReportSynced(qint64 localId, qint64 serverId, qint64 seq,
   const bool adopt = adopted != nullptr && adopted->start.isValid() && sameGen;
   Conn c = connection();
   QSqlQuery q(c.db);
+  // The ack belongs to the customer this report had when it was sent. A
+  // customer change made on this computer stays, and is pushed again.
+  if (adopt && localCustomerReplaces(*current, *adopted)) {
+    q.prepare(QStringLiteral(
+        "UPDATE report SET server_id=?, seq=?, user_id=?, updated=1, "
+        "deleted=0, conflict=0 WHERE _id=?"));
+    q.addBindValue(serverId);
+    q.addBindValue(seq);
+    q.addBindValue(userId);
+    q.addBindValue(localId);
+    if (!q.exec()) {
+      fail(q, QStringLiteral("mark synced"));
+    }
+    return;
+  }
   if (adopt) {
     const qint64 projectId =
         adopted->projectId > 0 ? adopted->projectId : current->projectId;
@@ -1371,6 +1395,38 @@ ApplyResult Store::applyServerReport(const Report &r) {
       }
       forgetServerCopy(existing->id);
       res.action = QStringLiteral("update");
+      return res;
+    }
+    // The pull is the copy this client already stored, an earlier minute of
+    // it, or the old customer of a report moved on this computer. Keep the
+    // local customer and let the next push send it.
+    if (localCustomerReplaces(*existing, r) ||
+        (existing->updated && !existing->conflict &&
+         (r.seq <= existing->seq || serverIsEarlierCopy(*existing, r)))) {
+      if (localCustomerReplaces(*existing, r)) {
+        QSqlQuery q(c.db);
+        q.prepare(QStringLiteral(
+            "UPDATE report SET seq = CASE WHEN ? > seq THEN ? ELSE seq END, "
+            "conflict = 0, updated = 1 WHERE _id = ?"));
+        q.addBindValue(r.seq);
+        q.addBindValue(r.seq);
+        q.addBindValue(existing->id);
+        if (!q.exec()) {
+          fail(q, QStringLiteral("keep local customer"));
+        }
+        forgetServerCopy(existing->id);
+      } else if (r.seq > existing->seq) {
+        QSqlQuery q(c.db);
+        q.prepare(QStringLiteral(
+            "UPDATE report SET seq = ? WHERE _id = ? AND seq < ?"));
+        q.addBindValue(r.seq);
+        q.addBindValue(existing->id);
+        q.addBindValue(r.seq);
+        if (!q.exec()) {
+          fail(q, QStringLiteral("keep local seq"));
+        }
+      }
+      res.action = QStringLiteral("skip_dirty");
       return res;
     }
     QSqlQuery q(c.db);

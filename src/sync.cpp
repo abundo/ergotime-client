@@ -824,16 +824,46 @@ Engine::PushStats Engine::pushOps() {
         return;
       }
       if (op.kind == OpKind::Update && status == 409) {
-        store_.holdReportForServer(op.report.id, row.pushedModified);
-        if (op.report.serverId > 0) {
+        Report latest = op.report;
+        if (auto again = store_.getReport(op.report.id)) {
+          latest = *again;
+        }
+        bool sent = false;
+        if (latest.serverId > 0) {
           try {
             const Report seen =
-                localizeReport(store_, api.getReport(op.report.serverId));
-            store_.rememberServerCopy(op.report.id, seen);
-          } catch (const std::exception &ex) {
-            qWarning() << "conflict fetch" << ex.what();
+                localizeReport(store_, api.getReport(latest.serverId));
+            // A customer change on this computer replaces the server customer.
+            // An earlier minute of the same text is sent the same way. Any
+            // other disagreement stays a conflict.
+            if (localCustomerReplaces(latest, seen) ||
+                serverIsEarlierCopy(latest, seen)) {
+              latest.seq = seen.seq > 0 ? seen.seq : latest.seq;
+              try {
+                const Report mapped = serverReport(latest);
+                acceptWire(PendingOp{OpKind::Update, latest},
+                           api.updateReport(latest.serverId, mapped));
+                stats.updates++;
+                sent = true;
+              } catch (const std::exception &retryEx) {
+                qWarning() << "customer update still refused" << retryEx.what();
+                if (httpStatusOf(retryEx) != 0) {
+                  store_.rememberServerCopy(latest.id, seen);
+                }
+              }
+            } else {
+              store_.rememberServerCopy(latest.id, seen);
+            }
+          } catch (const std::exception &fetchEx) {
+            qWarning() << "conflict fetch" << fetchEx.what();
           }
         }
+        if (sent) {
+          return;
+        }
+        store_.holdReportForServer(latest.id, latest.modified.isValid()
+                                                  ? latest.modified
+                                                  : row.pushedModified);
       } else if (op.kind == OpKind::Update && status == 400 &&
                  msg.contains(QStringLiteral("report is deleted"))) {
         // The server row is already gone. Keeping the local edit would

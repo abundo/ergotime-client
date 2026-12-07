@@ -391,9 +391,22 @@ void MainWindow::buildUi() {
           });
 
   connect(customers_, &QListWidget::currentRowChanged, this, [this](int) {
-    if (!listsLocked_) {
-      fillCommentTable(selectedId(customers_), 0);
+    if (customerPickGuard_) {
+      return;
     }
+    const qint64 id = selectedId(customers_);
+    if (!listsLocked_) {
+      fillCommentTable(id, 0);
+      return;
+    }
+    if (id == lockedCust_) {
+      return;
+    }
+    if (id <= 0) {
+      selectCustomer(lockedCust_);
+      return;
+    }
+    reassignRunningCustomer(id);
   });
   connect(startBtn_, &QPushButton::clicked, this, [this] { beginTracking(); });
   connect(startEdit_, &QDateTimeEdit::dateTimeChanged, this, [this] {
@@ -1062,6 +1075,60 @@ void MainWindow::refreshCatalog() {
       listsLocked_ && lockedCust_ > 0 ? lockedCust_ : selectedId(customers_);
   fillCommentTable(shown, listsLocked_ ? lockedProj_ : 0);
   rebuildTray();
+}
+
+void MainWindow::selectCustomer(qint64 customerId) {
+  customerPickGuard_ = true;
+  for (int i = 0; i < customers_->count(); ++i) {
+    if (itemId(customers_->item(i)) == customerId) {
+      customers_->setCurrentRow(i);
+      break;
+    }
+  }
+  customerPickGuard_ = false;
+}
+
+void MainWindow::reassignRunningCustomer(qint64 customerId) {
+  if (tracker_.state() != TrackerState::Active || customerId <= 0 ||
+      customerId == lockedCust_) {
+    return;
+  }
+  commitOpenCommentEditor(comment_);
+  Report moved = commentsMovedToCustomer(store_, comment_, customerId);
+  std::vector<Project> projects;
+  try {
+    projects = store_.listProjects(customerId, false);
+  } catch (const std::exception &ex) {
+    QMessageBox::warning(this, QStringLiteral("Customer"),
+                         QString::fromUtf8(ex.what()));
+    selectCustomer(lockedCust_);
+    return;
+  }
+  std::vector<ReportLine> rows;
+  rows.reserve(projects.size());
+  for (const Project &project : projects) {
+    ReportLine line;
+    line.projectId = project.id;
+    for (const ReportLine &have : moved.lines) {
+      if (have.projectId == project.id) {
+        line.comment = have.comment;
+        break;
+      }
+    }
+    rows.push_back(line);
+  }
+  Report draft;
+  if (!assignReportLines(draft, projects, rows, moved.projectId)) {
+    QMessageBox::warning(
+        this, QStringLiteral("Customer"),
+        QStringLiteral("That customer has no project to put the time on."));
+    selectCustomer(lockedCust_);
+    return;
+  }
+  lockedCust_ = customerId;
+  lockedProj_ = draft.projectId;
+  tracker_.applyCustomer(draft);
+  fillCommentTable(customerId, draft.projectId, &draft);
 }
 
 void MainWindow::applyEditedRunningReport(const Report &saved) {

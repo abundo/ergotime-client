@@ -25,6 +25,11 @@ void refitCommentRowHeights(QTableWidget *table);
 bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
                       const QDate &defaultDate);
 
+// Move the comment table onto customerId. The same project is kept, then a
+// project with the same name, then that customer's default project.
+Report commentsMovedToCustomer(Store &store, QTableWidget *table,
+                               qint64 customerId);
+
 // server is null when that copy could not be loaded. UseServer is not
 // returned in that case.
 enum class ConflictChoice { KeepLocal, UseServer, Later };

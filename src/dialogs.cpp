@@ -399,6 +399,17 @@ void fillCommentTable(QTableWidget *table, Store &store, qint64 customerId,
 
 } // namespace
 
+Report commentsMovedToCustomer(Store &store, QTableWidget *table,
+                               qint64 customerId) {
+  qint64 anchor = 0;
+  const int current = table != nullptr ? table->currentRow() : -1;
+  if (table != nullptr && current >= 0 && table->item(current, 0) != nullptr) {
+    anchor = table->item(current, 0)->data(Qt::UserRole).toLongLong();
+  }
+  return commentsForCustomer(store, customerId, notesFromCommentTable(table),
+                             anchor);
+}
+
 void commitOpenCommentEditor(QTableWidget *table) {
   if (table == nullptr) {
     return;
@@ -844,6 +855,7 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
     }
     r.start = start;
     r.stop = stop;
+    r.userEdit = true;
     try {
       store.saveReport(r);
     } catch (const std::exception &ex) {

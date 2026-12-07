@@ -61,6 +61,37 @@ void Tracker::setDraft(const Report &draft) {
   }
 }
 
+void Tracker::applyCustomer(const Report &draft) {
+  setDraft(draft);
+  if (!report_) {
+    return;
+  }
+  // Nothing has been written yet. The first minute stores this customer.
+  if (!saved_ || saved_->id <= 0) {
+    return;
+  }
+  Report snapshot = *saved_;
+  snapshot.customerId = report_->customerId;
+  snapshot.projectId = report_->projectId;
+  snapshot.comment = report_->comment;
+  snapshot.lines = report_->lines;
+  snapshot.userEdit = true;
+  snapshot.modified = wholeSecond(QDateTime::currentDateTime());
+  try {
+    store_.saveReport(snapshot);
+  } catch (const std::exception &ex) {
+    emit errorOccurred(QString::fromUtf8(ex.what()));
+    return;
+  }
+  report_->id = snapshot.id;
+  report_->serverId = snapshot.serverId;
+  report_->seq = snapshot.seq;
+  report_->userId = snapshot.userId;
+  report_->clientUuid = snapshot.clientUuid;
+  saved_ = snapshot;
+  emit reportSaved(snapshot);
+}
+
 void Tracker::setIdleTimeoutMs(int ms) {
   if (ms > 0) {
     idleTimeoutMs_ = ms;
@@ -155,6 +186,29 @@ void Tracker::persist(bool closing) {
     return;
   }
   Report snapshot = *report_;
+  // The edit dialog can save a new customer while this timer still holds
+  // the previous one. A minute write must not put the old customer back.
+  if (saved_ && snapshot.id > 0 && sameNotes(snapshot, *saved_)) {
+    try {
+      if (auto current = store_.getReport(snapshot.id)) {
+        if (!sameNotes(*current, *saved_)) {
+          snapshot.customerId = current->customerId;
+          snapshot.projectId = current->projectId;
+          snapshot.comment = current->comment;
+          snapshot.lines = current->lines;
+          report_->customerId = current->customerId;
+          report_->projectId = current->projectId;
+          report_->comment = current->comment;
+          report_->lines = current->lines;
+          if (auto project = store_.getProject(current->projectId)) {
+            project_ = *project;
+          }
+        }
+      }
+    } catch (const std::exception &ex) {
+      emit errorOccurred(QString::fromUtf8(ex.what()));
+    }
+  }
   if (!closing) {
     snapshot.stop = wholeSecond(QDateTime::currentDateTime());
   }

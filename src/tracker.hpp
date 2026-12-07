@@ -18,6 +18,9 @@ public:
   TrackerState state() const { return state_; }
   void setComment(const QString &comment);
   void setDraft(const Report &draft);
+  // Store the running report on draft's customer now, using the minute
+  // already on disk. The next minute keeps that customer.
+  void applyCustomer(const Report &draft);
   void setIdleTimeoutMs(int ms);
   // startedAt is the local time the interval began. An invalid value means now.
   void start(const Report &draft, const QDateTime &startedAt = {});

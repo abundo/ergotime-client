@@ -65,6 +65,9 @@ struct Report {
   bool updated = false;
   QString clientUuid;
   bool conflict = false;
+  // Set by a person editing the report. The minute timer does not set it.
+  // A user edit is pushed even when an earlier sync had flagged a conflict.
+  bool userEdit = false;
 
   qint64 durationMs(const QDateTime &now) const {
     const QDateTime end = stop.value_or(now);
@@ -116,6 +119,48 @@ inline QString formatTime(const QDateTime &t) {
     return {};
   }
   return t.toUTC().toString(QStringLiteral("yyyy-MM-dd'T'HH:mm:ss'Z'"));
+}
+
+// Same interval on this client and the server. The customer may already differ.
+inline bool serverIsSameReport(const Report &local, const Report &server) {
+  if (formatTime(local.start) != formatTime(server.start)) {
+    return false;
+  }
+  if (!local.clientUuid.isEmpty() && !server.clientUuid.isEmpty() &&
+      local.clientUuid != server.clientUuid) {
+    return false;
+  }
+  return true;
+}
+
+// The person moved this report to another customer. That choice replaces the
+// customer still stored on the server, including when the comment was rewritten
+// onto the new customer's projects.
+inline bool localCustomerReplaces(const Report &local, const Report &server) {
+  return local.customerId > 0 && server.customerId > 0 &&
+         local.customerId != server.customerId &&
+         serverIsSameReport(local, server);
+}
+
+// The server row is an older copy of this same report: same start, same
+// text, and a stop that is not later. A different comment, or time the
+// server has that this computer does not, is a real conflict unless the
+// customer itself was changed here.
+inline bool serverIsEarlierCopy(const Report &local, const Report &server) {
+  if (!serverIsSameReport(local, server)) {
+    return false;
+  }
+  if (local.comment.trimmed() != server.comment.trimmed()) {
+    return false;
+  }
+  if (server.stop && !local.stop) {
+    return false;
+  }
+  if (server.stop && local.stop &&
+      formatTime(*server.stop) > formatTime(*local.stop)) {
+    return false;
+  }
+  return true;
 }
 
 inline QDateTime parseTime(const QString &s) {
