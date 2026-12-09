@@ -1246,6 +1246,28 @@ void MainWindow::reassignRunningCustomer(qint64 customerId) {
       customerId == lockedCust_) {
     return;
   }
+  auto customerName = [this](qint64 id) {
+    for (int i = 0; i < customers_->count(); ++i) {
+      QListWidgetItem *item = customers_->item(i);
+      if (itemId(item) != id) {
+        continue;
+      }
+      if (!item->text().isEmpty()) {
+        return item->text();
+      }
+    }
+    return QStringLiteral("customer %1").arg(id);
+  };
+  const auto answer = QMessageBox::question(
+      this, QStringLiteral("Change customer?"),
+      QStringLiteral("Change the customer from %1 to %2?\n\n"
+                     "Comments move to the new customer's default project.")
+          .arg(customerName(lockedCust_), customerName(customerId)),
+      QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  if (answer != QMessageBox::Yes) {
+    selectCustomer(lockedCust_);
+    return;
+  }
   commitOpenCommentEditor(comment_);
   Report moved = commentsMovedToCustomer(store_, comment_, customerId);
   std::vector<Project> projects;

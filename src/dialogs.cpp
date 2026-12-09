@@ -150,10 +150,6 @@ QString stripDefaultSuffix(QString name) {
   return name.trimmed();
 }
 
-QString projectMatchKey(const QString &name) {
-  return stripDefaultSuffix(name).toCaseFolded();
-}
-
 struct NotedComment {
   qint64 projectId = 0;
   QString name;
@@ -206,107 +202,50 @@ void appendCommentBlock(QString &dst, const QString &text) {
   dst += text;
 }
 
-// Place notes on custId's projects. The same project id is kept, then a
-// project with the same name. Anything left over is kept on the default
-// project so changing customer does not drop the text.
+// Place every note on customerId's default project. The report's project
+// becomes that default, including when every comment is empty. Several
+// comments keep the project name they came from.
 Report commentsForCustomer(Store &store, qint64 customerId,
                            const std::vector<NotedComment> &notes,
-                           qint64 anchorId) {
+                           qint64 /*anchorId*/) {
   Report out;
   const std::vector<Project> projects = store.listProjects(customerId, false);
   if (projects.empty()) {
     return out;
   }
-  std::vector<QString> texts(projects.size());
-  int def = -1;
+  int def = 0;
   for (int i = 0; i < static_cast<int>(projects.size()); ++i) {
-    if (projects[static_cast<size_t>(i)].isDefault && def < 0) {
+    if (projects[static_cast<size_t>(i)].isDefault) {
       def = i;
-    }
-  }
-  auto indexOfId = [&](qint64 id) {
-    if (id <= 0) {
-      return -1;
-    }
-    for (int i = 0; i < static_cast<int>(projects.size()); ++i) {
-      if (projects[static_cast<size_t>(i)].id == id) {
-        return i;
-      }
-    }
-    return -1;
-  };
-  auto indexOfName = [&](const QString &name) {
-    const QString key = projectMatchKey(name);
-    if (key.isEmpty()) {
-      return -1;
-    }
-    for (int i = 0; i < static_cast<int>(projects.size()); ++i) {
-      if (projectMatchKey(projects[static_cast<size_t>(i)].name) == key) {
-        return i;
-      }
-    }
-    return -1;
-  };
-  struct Pending {
-    QString name;
-    QString comment;
-  };
-  std::vector<Pending> leftover;
-  for (const NotedComment &note : notes) {
-    if (note.comment.trimmed().isEmpty()) {
-      continue;
-    }
-    int idx = indexOfId(note.projectId);
-    if (idx < 0) {
-      idx = indexOfName(note.name);
-    }
-    if (idx >= 0) {
-      appendCommentBlock(texts[static_cast<size_t>(idx)], note.comment);
-    } else {
-      leftover.push_back(Pending{note.name, note.comment});
-    }
-  }
-  if (!leftover.empty()) {
-    const int idx = def >= 0 ? def : 0;
-    QString &dst = texts[static_cast<size_t>(idx)];
-    const bool label = leftover.size() > 1 || !dst.trimmed().isEmpty();
-    for (const Pending &pending : leftover) {
-      QString block = pending.comment;
-      if (label) {
-        const QString shown = stripDefaultSuffix(pending.name);
-        if (!shown.isEmpty()) {
-          block = shown + QLatin1Char('\n') + pending.comment;
-        }
-      }
-      appendCommentBlock(dst, block);
-    }
-  }
-  qint64 newAnchor = 0;
-  if (indexOfId(anchorId) >= 0) {
-    newAnchor = anchorId;
-  } else {
-    for (const NotedComment &note : notes) {
-      if (note.projectId != anchorId) {
-        continue;
-      }
-      const int idx = indexOfName(note.name);
-      if (idx >= 0) {
-        newAnchor = projects[static_cast<size_t>(idx)].id;
-      }
       break;
     }
   }
-  for (int i = 0; i < static_cast<int>(projects.size()); ++i) {
-    const QString &text = texts[static_cast<size_t>(i)];
-    if (text.trimmed().isEmpty()) {
-      continue;
+  std::vector<NotedComment> present;
+  for (const NotedComment &note : notes) {
+    if (!note.comment.trimmed().isEmpty()) {
+      present.push_back(note);
     }
+  }
+  QString text;
+  const bool label = present.size() > 1;
+  for (const NotedComment &note : present) {
+    QString block = note.comment;
+    if (label) {
+      const QString shown = stripDefaultSuffix(note.name);
+      if (!shown.isEmpty()) {
+        block = shown + QLatin1Char('\n') + note.comment;
+      }
+    }
+    appendCommentBlock(text, block);
+  }
+  out.customerId = customerId;
+  out.projectId = projects[static_cast<size_t>(def)].id;
+  if (!text.trimmed().isEmpty()) {
     ReportLine ln;
-    ln.projectId = projects[static_cast<size_t>(i)].id;
+    ln.projectId = out.projectId;
     ln.comment = text;
     out.lines.push_back(ln);
   }
-  out.projectId = newAnchor;
   return out;
 }
 
@@ -665,18 +604,16 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
   } else if (r.projectId > 0) {
     anchorId = r.projectId;
   }
-  // The first fill uses the stored lines. Later fills, including a customer
-  // change, keep whatever is on screen and move it onto the new projects.
+  // The first fill uses the stored lines. Changing customer on an existing
+  // report asks first, then moves every comment onto the new default project.
   bool commentsReady = false;
+  bool customerGuard = false;
+  qint64 acceptedCust = custCombo->currentData().toLongLong();
   auto reloadProjects = [&] {
     const qint64 custId = custCombo->currentData().toLongLong();
     Report shown = r;
     qint64 anchor = anchorId;
     if (commentsReady) {
-      const int current = comments->currentRow();
-      if (current >= 0 && comments->item(current, 0)) {
-        anchor = comments->item(current, 0)->data(Qt::UserRole).toLongLong();
-      }
       shown = commentsForCustomer(store, custId,
                                   notesFromCommentTable(comments), anchor);
       anchor = shown.projectId;
@@ -685,8 +622,42 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
     commentsReady = true;
   };
   reloadProjects();
-  QObject::connect(custCombo, qOverload<int>(&QComboBox::currentIndexChanged),
-                   &dlg, [&](int) { reloadProjects(); });
+  QObject::connect(
+      custCombo, qOverload<int>(&QComboBox::currentIndexChanged), &dlg,
+      [&](int) {
+        if (customerGuard) {
+          return;
+        }
+        const qint64 next = custCombo->currentData().toLongLong();
+        if (next == acceptedCust) {
+          return;
+        }
+        if (!isNew) {
+          const int fromIdx =
+              custCombo->findData(static_cast<qlonglong>(acceptedCust));
+          const QString from = fromIdx >= 0
+                                   ? custCombo->itemText(fromIdx)
+                                   : QStringLiteral("the current customer");
+          const QString to = custCombo->currentText();
+          const auto answer = QMessageBox::question(
+              &dlg, QStringLiteral("Change customer?"),
+              QStringLiteral("Change the customer from %1 to %2?\n\n"
+                             "Comments move to the new customer's default "
+                             "project.")
+                  .arg(from, to),
+              QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+          if (answer != QMessageBox::Yes) {
+            customerGuard = true;
+            if (fromIdx >= 0) {
+              custCombo->setCurrentIndex(fromIdx);
+            }
+            customerGuard = false;
+            return;
+          }
+        }
+        acceptedCust = next;
+        reloadProjects();
+      });
   auto *dtStart = ui.startEdit;
   auto *dtStop = ui.stopEdit;
   {
