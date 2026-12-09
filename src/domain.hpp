@@ -142,15 +142,14 @@ inline bool localCustomerReplaces(const Report &local, const Report &server) {
          serverIsSameReport(local, server);
 }
 
-// The server row is an older copy of this same report: same start, same
-// text, and a stop that is not later. A different comment, or time the
-// server has that this computer does not, is a real conflict unless the
-// customer itself was changed here.
+// The server row is an earlier minute of this same report. The start matches,
+// and the server has no stop or a stop that is not later than the local one.
+// The comment may already have grown here: the minute timer used to write the
+// old sequence back, so the server froze on the last push it accepted. A later
+// stop on the server is time this computer does not have, and stays a conflict.
+// An open local report does not replace a stop the server already has.
 inline bool serverIsEarlierCopy(const Report &local, const Report &server) {
   if (!serverIsSameReport(local, server)) {
-    return false;
-  }
-  if (local.comment.trimmed() != server.comment.trimmed()) {
     return false;
   }
   if (server.stop && !local.stop) {

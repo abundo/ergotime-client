@@ -667,6 +667,31 @@ void Engine::pullCatalog() {
 Engine::PushStats Engine::pushOps() {
   const Config cfg = settings_.get();
   Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
+  // A flagged row is not pending. When the server still has an earlier minute
+  // of that same report, send the local stop and comment with the sequence
+  // the server has now. A later stop on the server stays flagged.
+  try {
+    for (const Report &local : store_.listConflictedReports()) {
+      if (local.serverId <= 0) {
+        continue;
+      }
+      try {
+        const Report seen =
+            localizeReport(store_, api.getReport(local.serverId));
+        if (localCustomerReplaces(local, seen) ||
+            serverIsEarlierCopy(local, seen)) {
+          const qint64 seq = seen.seq > 0 ? seen.seq : local.seq;
+          store_.resolveConflictLocal(local.id, seq);
+        } else {
+          store_.rememberServerCopy(local.id, seen);
+        }
+      } catch (const std::exception &ex) {
+        qWarning() << "reclaim report" << local.id << ex.what();
+      }
+    }
+  } catch (const std::exception &ex) {
+    qWarning() << "list conflicts" << ex.what();
+  }
   const auto ops = store_.listPendingOps();
   PushStats stats;
   if (ops.empty()) {
@@ -834,8 +859,9 @@ Engine::PushStats Engine::pushOps() {
             const Report seen =
                 localizeReport(store_, api.getReport(latest.serverId));
             // A customer change on this computer replaces the server customer.
-            // An earlier minute of the same text is sent the same way. Any
-            // other disagreement stays a conflict.
+            // An earlier minute of this same report is sent again, including
+            // a comment that grew after the last accepted push. A later stop
+            // on the server stays a conflict.
             if (localCustomerReplaces(latest, seen) ||
                 serverIsEarlierCopy(latest, seen)) {
               latest.seq = seen.seq > 0 ? seen.seq : latest.seq;

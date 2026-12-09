@@ -1397,35 +1397,27 @@ ApplyResult Store::applyServerReport(const Report &r) {
       res.action = QStringLiteral("update");
       return res;
     }
-    // The pull is the copy this client already stored, an earlier minute of
-    // it, or the old customer of a report moved on this computer. Keep the
-    // local customer and let the next push send it.
+    // The server row is an earlier minute of this report, or the customer
+    // this computer already changed. Keep the local interval and comment,
+    // and send them with the sequence the server has now. A flagged row is
+    // included: the flag was this client's own forgotten sequence.
     if (localCustomerReplaces(*existing, r) ||
-        (existing->updated && !existing->conflict &&
-         (r.seq <= existing->seq || serverIsEarlierCopy(*existing, r)))) {
-      if (localCustomerReplaces(*existing, r)) {
-        QSqlQuery q(c.db);
-        q.prepare(QStringLiteral(
-            "UPDATE report SET seq = CASE WHEN ? > seq THEN ? ELSE seq END, "
-            "conflict = 0, updated = 1 WHERE _id = ?"));
-        q.addBindValue(r.seq);
-        q.addBindValue(r.seq);
-        q.addBindValue(existing->id);
-        if (!q.exec()) {
-          fail(q, QStringLiteral("keep local customer"));
-        }
-        forgetServerCopy(existing->id);
-      } else if (r.seq > existing->seq) {
-        QSqlQuery q(c.db);
-        q.prepare(QStringLiteral(
-            "UPDATE report SET seq = ? WHERE _id = ? AND seq < ?"));
-        q.addBindValue(r.seq);
-        q.addBindValue(existing->id);
-        q.addBindValue(r.seq);
-        if (!q.exec()) {
-          fail(q, QStringLiteral("keep local seq"));
-        }
+        serverIsEarlierCopy(*existing, r)) {
+      const qint64 seq = r.seq > 0 ? r.seq : existing->seq;
+      QSqlQuery q(c.db);
+      q.prepare(
+          QStringLiteral("UPDATE report SET seq = ?, conflict = 0, updated = 1 "
+                         "WHERE _id = ?"));
+      q.addBindValue(seq);
+      q.addBindValue(existing->id);
+      if (!q.exec()) {
+        fail(q, QStringLiteral("keep local minute"));
       }
+      forgetServerCopy(existing->id);
+      res.action = QStringLiteral("skip_dirty");
+      return res;
+    }
+    if (existing->updated && !existing->conflict && r.seq <= existing->seq) {
       res.action = QStringLiteral("skip_dirty");
       return res;
     }
