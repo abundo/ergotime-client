@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-09
+
 ### Added
 
 - Help → Check for updates looks up the latest GitHub release. A release build does this on startup. A development build does not. The new file is installed only when it matches the release `SHA256SUMS`, and only if this copy can replace its own executable. Restart to update saves the running report and starts the new binary.
