@@ -857,7 +857,7 @@ void MainWindow::offerConflicts() {
       }
       std::optional<Report> server;
       try {
-        server = store_.serverCopy(local.id);
+        server = engine_.loadConflictCopy(local);
       } catch (const std::exception &ex) {
         qWarning() << "conflict copy" << ex.what();
       }

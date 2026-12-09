@@ -1398,9 +1398,17 @@ ApplyResult Store::applyServerReport(const Report &r) {
       return res;
     }
     // The server row is an earlier minute of this report, or the customer
-    // this computer already changed. Keep the local interval and comment,
-    // and send them with the sequence the server has now. A flagged row is
-    // included: the flag was this client's own forgotten sequence.
+    // this computer already changed. A flagged row stays flagged: Not now
+    // means this sync does not push it and does not take the server copy.
+    // A dirty row that is not flagged still adopts the server sequence so
+    // the pending push is not refused.
+    if (existing->conflict && (localCustomerReplaces(*existing, r) ||
+                               serverIsEarlierCopy(*existing, r))) {
+      rememberServerCopy(existing->id, r);
+      res.action = QStringLiteral("skip_dirty");
+      res.conflict = true;
+      return res;
+    }
     if (localCustomerReplaces(*existing, r) ||
         serverIsEarlierCopy(*existing, r)) {
       const qint64 seq = r.seq > 0 ? r.seq : existing->seq;

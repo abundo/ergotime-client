@@ -70,6 +70,7 @@ RUN=(
   -e "JOBS=$JOBS"
   -e "HOME=/tmp/home"
   -e "ACTION=$ACTION"
+  -e "ERGOTIME_RELEASE=${ERGOTIME_RELEASE:-}"
   -v "$ROOT:/src:Z"
   -v "$QT_ROOT:/qt:Z"
   -w /src

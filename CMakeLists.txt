@@ -33,6 +33,7 @@ set(ERGOTIME_SOURCES
     src/ui/mainwindow.ui
     src/ui/settingsdialog.ui
     src/ui/reportdialog.ui
+    src/ui/conflictdialog.ui
 )
 
 set(ERGOTIME_VERSION_CPP "${CMAKE_BINARY_DIR}/generated/version.cpp")

@@ -8,6 +8,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 struct SyncResult {
@@ -35,6 +36,9 @@ public:
   void restartPeriodic();
 
   SyncResult sync();
+  // The server row kept for a conflict. Loads it when this computer has not
+  // stored one yet, and remembers it for the choice dialog.
+  std::optional<Report> loadConflictCopy(const Report &local);
   // Best-effort sync used when the computer is shutting down. The wait is
   // capped so logout is not held for a full network timeout.
   SyncResult syncForShutdown();

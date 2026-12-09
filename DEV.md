@@ -54,6 +54,12 @@ make
 `make static` links `$HOME/Qt/static/6.12.1` into `build/ergotime-static`.
 `ldd` on that binary should show system libraries only, not `libQt6` or ICU.
 
+`make release-static-container` stamps the `project()` version with no git
+suffix, so that binary keeps data in `~/.ergotime2`. It does not move a tag.
+`ERGOTIME_RELEASE=1` or `ERGOTIME_RELEASE=release` is the same switch for
+`make static` and `make static-container`. A dirty tree still prints its
+tracked files while the build runs.
+
 # Interface forms
 
 The main window, settings dialog, and report dialog are Qt Designer forms:

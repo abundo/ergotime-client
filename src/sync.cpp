@@ -458,6 +458,20 @@ int Engine::requestTimeoutMs() const {
 
 SyncResult Engine::sync() { return runSync(0); }
 
+std::optional<Report> Engine::loadConflictCopy(const Report &local) {
+  if (local.id <= 0 || local.serverId <= 0) {
+    return std::nullopt;
+  }
+  if (auto have = store_.serverCopy(local.id)) {
+    return have;
+  }
+  const Config cfg = settings_.get();
+  Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
+  const Report seen = localizeReport(store_, api.getReport(local.serverId));
+  store_.rememberServerCopy(local.id, seen);
+  return store_.serverCopy(local.id);
+}
+
 SyncResult Engine::syncForShutdown() { return runSync(3000); }
 
 SyncResult Engine::runSync(int timeoutMs) {
@@ -667,9 +681,9 @@ void Engine::pullCatalog() {
 Engine::PushStats Engine::pushOps() {
   const Config cfg = settings_.get();
   Api api(cfg.serverUrl, cfg.username, cfg.password, requestTimeoutMs());
-  // A flagged row is not pending. When the server still has an earlier minute
-  // of that same report, send the local stop and comment with the sequence
-  // the server has now. A later stop on the server stays flagged.
+  // A flagged row stays flagged until the person chooses a column. Not now
+  // only hides the dialog. The server copy is stored so the next dialog can
+  // show it. Sync does not push the row and does not replace it.
   try {
     for (const Report &local : store_.listConflictedReports()) {
       if (local.serverId <= 0) {
@@ -678,15 +692,9 @@ Engine::PushStats Engine::pushOps() {
       try {
         const Report seen =
             localizeReport(store_, api.getReport(local.serverId));
-        if (localCustomerReplaces(local, seen) ||
-            serverIsEarlierCopy(local, seen)) {
-          const qint64 seq = seen.seq > 0 ? seen.seq : local.seq;
-          store_.resolveConflictLocal(local.id, seq);
-        } else {
-          store_.rememberServerCopy(local.id, seen);
-        }
+        store_.rememberServerCopy(local.id, seen);
       } catch (const std::exception &ex) {
-        qWarning() << "reclaim report" << local.id << ex.what();
+        qWarning() << "conflict copy" << local.id << ex.what();
       }
     }
   } catch (const std::exception &ex) {

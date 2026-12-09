@@ -46,6 +46,8 @@ make static-container    # image + static Qt + build/ergotime-static
 make static              # rebuild the binary once the static Qt exists
 ```
 
+`make release-static-container` is the same build with the version taken from `project()` in `CMakeLists.txt` and no git suffix, so the binary uses `~/.ergotime2`. The checkout does not have to be the `vX.Y.Z` tag. `ERGOTIME_RELEASE=1` (or `ERGOTIME_RELEASE=release`) does that for any target, including `make static-container`.
+
 `ldd build/ergotime-static` should list system libraries only. The static Qt build includes the Wayland platform plugin as well as XCB, so a Wayland session does not have to fall back to XWayland.
 
 `make static` and `make static-windows` strip the binary and pack it with UPX (`scripts/pack-upx.sh`). The file stays an executable. The macOS CMake build strips the binary and leaves it unpacked, because current UPX refuses Mach-O. UPX has to be installed for the Linux and Windows packs (`upx` on Fedora).

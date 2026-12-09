@@ -1,6 +1,7 @@
 #include "dialogs.hpp"
 
 #include "appearance.hpp"
+#include "ui_conflictdialog.h"
 #include "ui_reportdialog.h"
 #include "ui_settingsdialog.h"
 
@@ -902,13 +903,29 @@ ConflictChoice showConflictDialog(QWidget *parent, Store &store,
     }
     return QString();
   };
-  auto describe = [&](const Report &r) {
-    const QString start =
-        r.start.toLocalTime().toString(QStringLiteral("HH:mm"));
-    const QString stop =
-        r.stop ? r.stop->toLocalTime().toString(QStringLiteral("HH:mm"))
-               : QStringLiteral("running");
+  struct Column {
+    QString customer;
+    QString when;
+    QString notes;
+  };
+  auto columnFor = [&](const Report &r) {
+    Column column;
+    column.customer = nameOf(customers, r.customerId);
+    if (column.customer.isEmpty()) {
+      column.customer = QStringLiteral("—");
+    }
+    const QDateTime start = r.start.toLocalTime();
     const QDateTime end = r.stop ? *r.stop : QDateTime::currentDateTime();
+    QString stop = QStringLiteral("running");
+    if (r.stop) {
+      const QDateTime localStop = r.stop->toLocalTime();
+      stop = localStop.date() == start.date()
+                 ? localStop.toString(QStringLiteral("HH:mm"))
+                 : localStop.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    }
+    column.when = QStringLiteral("%1 – %2 (%3)")
+                      .arg(start.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
+                           stop, formatDurationHm(r.durationMs(end)));
     QStringList notes;
     if (r.lines.empty()) {
       const QString project = nameOf(projects, r.projectId);
@@ -936,52 +953,63 @@ ConflictChoice showConflictDialog(QWidget *parent, Store &store,
         }
       }
     }
-    QString text = nameOf(customers, r.customerId);
-    if (!text.isEmpty()) {
-      text += QLatin1Char('\n');
+    column.notes = notes.join(QStringLiteral("\n"));
+    if (column.notes.size() > 2000) {
+      column.notes = column.notes.left(2000) + QStringLiteral("…");
     }
-    text += QStringLiteral("%1 – %2 (%3)")
-                .arg(start, stop, formatDurationHm(r.durationMs(end)));
-    if (!notes.isEmpty()) {
-      QString note = notes.join(QStringLiteral("\n"));
-      if (note.size() > 240) {
-        note = note.left(240) + QStringLiteral("…");
-      }
-      text += QLatin1Char('\n') + note;
+    if (column.notes.isEmpty()) {
+      column.notes = QStringLiteral("—");
     }
-    return text;
+    return column;
   };
 
-  QMessageBox box(parent);
-  box.setIcon(QMessageBox::Question);
-  box.setWindowTitle(QStringLiteral("Report conflict"));
-  box.setText(QStringLiteral("This computer and the server have different "
-                             "times for the same report."));
-  QString info = QStringLiteral("This computer\n%1").arg(describe(local));
+  const Column left = columnFor(local);
+  QDialog dlg(parent);
+  Ui::ConflictDialog ui;
+  ui.setupUi(&dlg);
+  auto showField = [](QLabel *label, const QString &text, bool differ) {
+    label->setText(text);
+    QFont font = label->font();
+    font.setBold(differ);
+    label->setFont(font);
+  };
   if (server != nullptr) {
-    info += QStringLiteral("\n\nServer\n%1").arg(describe(*server));
+    const Column right = columnFor(*server);
+    showField(ui.localCustomer, left.customer, left.customer != right.customer);
+    showField(ui.serverCustomer, right.customer,
+              left.customer != right.customer);
+    showField(ui.localWhen, left.when, left.when != right.when);
+    showField(ui.serverWhen, right.when, left.when != right.when);
+    showField(ui.localNotes, left.notes, left.notes != right.notes);
+    showField(ui.serverNotes, right.notes, left.notes != right.notes);
   } else {
-    info += QStringLiteral(
-        "\n\nThe server copy could not be loaded. Keeping this computer "
-        "replaces whatever is on the server.");
+    showField(ui.localCustomer, left.customer, false);
+    showField(ui.localWhen, left.when, false);
+    showField(ui.localNotes, left.notes, false);
+    showField(ui.serverCustomer, QStringLiteral("—"), false);
+    showField(ui.serverWhen, QStringLiteral("—"), false);
+    showField(ui.serverNotes,
+              QStringLiteral("The server copy could not be loaded. Using this "
+                             "computer replaces whatever is on the server."),
+              false);
+    ui.serverUse->setEnabled(false);
   }
-  box.setInformativeText(info);
-  auto *keep = box.addButton(QStringLiteral("Keep this computer"),
-                             QMessageBox::AcceptRole);
-  QPushButton *useServer = nullptr;
-  if (server != nullptr) {
-    useServer = box.addButton(QStringLiteral("Use the server"),
-                              QMessageBox::DestructiveRole);
-  }
-  auto *later =
-      box.addButton(QStringLiteral("Not now"), QMessageBox::RejectRole);
-  box.setDefaultButton(later);
-  box.exec();
-  if (box.clickedButton() == keep) {
-    return ConflictChoice::KeepLocal;
-  }
-  if (useServer != nullptr && box.clickedButton() == useServer) {
-    return ConflictChoice::UseServer;
-  }
-  return ConflictChoice::Later;
+  ui.localUse->setAutoDefault(false);
+  ui.serverUse->setAutoDefault(false);
+  ui.laterButton->setAutoDefault(true);
+  ui.laterButton->setDefault(true);
+
+  ConflictChoice choice = ConflictChoice::Later;
+  QObject::connect(ui.localUse, &QPushButton::clicked, &dlg, [&] {
+    choice = ConflictChoice::KeepLocal;
+    dlg.accept();
+  });
+  QObject::connect(ui.serverUse, &QPushButton::clicked, &dlg, [&] {
+    choice = ConflictChoice::UseServer;
+    dlg.accept();
+  });
+  QObject::connect(ui.laterButton, &QPushButton::clicked, &dlg,
+                   &QDialog::reject);
+  dlg.exec();
+  return choice;
 }

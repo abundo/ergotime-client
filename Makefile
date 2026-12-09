@@ -37,7 +37,7 @@ export PKG_CONFIG_PATH
 SRC := src/main.cpp src/appearance.cpp src/settings.cpp src/store.cpp src/idle.cpp src/tracker.cpp src/sync.cpp src/dialogs.cpp src/session.cpp src/update.cpp src/mainwindow.cpp src/version.cpp
 VERSION_CPP := build/version.cpp
 MOC_SRC := build/moc_mainwindow.cpp build/moc_tracker.cpp build/moc_engine.cpp build/moc_session.cpp build/moc_update.cpp
-UI_HEADERS := build/ui_mainwindow.h build/ui_settingsdialog.h build/ui_reportdialog.h
+UI_HEADERS := build/ui_mainwindow.h build/ui_settingsdialog.h build/ui_reportdialog.h build/ui_conflictdialog.h
 
 ifneq ($(wildcard $(QT_PREFIX)/lib/pkgconfig/Qt6Widgets.pc),)
 CXXFLAGS := -std=c++17 -Wall -Wextra -Wno-sfinae-incomplete -fPIC -O2 $(shell pkg-config --cflags Qt6Widgets Qt6Sql Qt6Network Qt6DBus)
@@ -46,7 +46,7 @@ CXXFLAGS += -DERGOTIME_HAS_DBUS=1
 LDFLAGS := -Wl,-rpath,$(QT_PREFIX)/lib
 endif
 
-.PHONY: all clean static static-windows install-qt-static static-container static-windows-container FORCE
+.PHONY: all clean static static-windows install-qt-static static-container static-windows-container release-static release-static-container FORCE
 
 all: build/ergotime
 
@@ -119,6 +119,13 @@ install-qt-static:
 
 static-container:
 	./scripts/container-build-static.sh
+
+# Stamp project() VERSION with no git suffix. The binary uses ~/.ergotime2.
+release-static:
+	ERGOTIME_RELEASE=1 $(MAKE) static
+
+release-static-container:
+	ERGOTIME_RELEASE=1 $(MAKE) static-container
 
 static-windows-container:
 	./scripts/container-build-windows.sh

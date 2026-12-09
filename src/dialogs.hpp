@@ -30,8 +30,8 @@ bool showReportDialog(QWidget *parent, Store &store, const Report *existing,
 Report commentsMovedToCustomer(Store &store, QTableWidget *table,
                                qint64 customerId);
 
-// server is null when that copy could not be loaded. UseServer is not
-// returned in that case.
+// server is null when that copy could not be loaded. Use this under a column
+// keeps that copy. UseServer is not returned when server is null.
 enum class ConflictChoice { KeepLocal, UseServer, Later };
 ConflictChoice showConflictDialog(QWidget *parent, Store &store,
                                   const Report &local, const Report *server);

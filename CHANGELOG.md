@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Changed
+
+- A report conflict shows this computer and the server side by side. The fields that differ are bold. Use this under a column keeps that copy. Not now leaves the row flagged. A missing server copy is loaded before the dialog opens.
+- `make release-static-container` stamps the version from `CMakeLists.txt` with no git suffix, so the binary uses `~/.ergotime2` without moving the git tag. `ERGOTIME_RELEASE=1` or `ERGOTIME_RELEASE=release` does the same for the other build targets.
+- Not now leaves a report conflict flagged. A later sync does not push that row and does not replace it, including when the server still has an earlier stop. Use this under a column is what resolves it.
+
 ## [1.2.1] - 2026-12-09
 
 ### Added
