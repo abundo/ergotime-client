@@ -159,10 +159,12 @@ jobs:
           ( cd dist/ergotime-linux-amd64 && sha256sum ergotime-linux-amd64 ) >> "$sums"
           ( cd dist/ergotime-windows-amd64 && sha256sum ergotime-windows-amd64.exe ) >> "$sums"
           ( cd dist/ergotime-macos-aarch64 && sha256sum ergotime-macos-aarch64 ) >> "$sums"
+          notes="${RUNNER_TEMP}/release-notes.md"
+          ./scripts/changelog-notes.sh "${GITHUB_REF_NAME}" > "$notes"
           gh release create "${GITHUB_REF_NAME}" \
             dist/ergotime-linux-amd64/ergotime-linux-amd64 \
             dist/ergotime-windows-amd64/ergotime-windows-amd64.exe \
             dist/ergotime-macos-aarch64/ergotime-macos-aarch64 \
             "$sums" \
             --title "${GITHUB_REF_NAME}" \
-            --notes "Static desktop builds: ergotime-linux-amd64, ergotime-windows-amd64.exe, and ergotime-macos-aarch64. SHA256SUMS lists those files. See CHANGELOG.md."
+            --notes-file "$notes"
