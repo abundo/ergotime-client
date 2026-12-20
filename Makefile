@@ -1,6 +1,12 @@
 # Dynamic build when CMake is not installed. Prefer CMakeLists.txt.
 # `make static` links Qt archives from $(QT_STATIC_PREFIX).
-QT_PREFIX ?= $(HOME)/Qt/6.12.1/gcc_64
+UNAME_M := $(shell uname -m)
+ifeq ($(filter $(UNAME_M),aarch64 arm64),)
+QT_GCC_DIR ?= gcc_64
+else
+QT_GCC_DIR ?= gcc_arm64
+endif
+QT_PREFIX ?= $(HOME)/Qt/6.12.1/$(QT_GCC_DIR)
 QT_STATIC_PREFIX ?= $(HOME)/Qt/static/6.12.1
 QT_WINDOWS_PREFIX ?= $(HOME)/Qt/static/6.12.1-mingw
 QT_HOST_PATH ?= $(QT_PREFIX)
@@ -46,7 +52,7 @@ CXXFLAGS += -DERGOTIME_HAS_DBUS=1
 LDFLAGS := -Wl,-rpath,$(QT_PREFIX)/lib
 endif
 
-.PHONY: all clean static static-windows install-qt-static static-container static-windows-container release-static release-static-container FORCE
+.PHONY: all clean static static-windows install-qt-static static-container static-container-aarch64 static-windows-container release-static release-static-container release-static-container-aarch64 FORCE
 
 all: build/ergotime
 
@@ -120,12 +126,19 @@ install-qt-static:
 static-container:
 	./scripts/container-build-static.sh
 
+# Cross-compile Linux aarch64 from x86_64 (gcc-aarch64-linux-gnu + sysroot).
+static-container-aarch64:
+	./scripts/container-build-linux-aarch64.sh
+
 # Stamp project() VERSION with no git suffix. The binary uses ~/.ergotime2.
 release-static:
 	ERGOTIME_RELEASE=1 $(MAKE) static
 
 release-static-container:
 	ERGOTIME_RELEASE=1 $(MAKE) static-container
+
+release-static-container-aarch64:
+	ERGOTIME_RELEASE=1 $(MAKE) static-container-aarch64
 
 static-windows-container:
 	./scripts/container-build-windows.sh

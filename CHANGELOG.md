@@ -6,6 +6,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+### Added
+
+- Static Linux aarch64 release builds. GitHub Actions produces `ergotime-linux-aarch64` next to the amd64 Linux binary. Help → Check for updates installs that file on aarch64 Linux. `make static-container-aarch64` cross-compiles it from x86_64.
+
 ### Changed
 
 - Changing the customer of a running report asks first. The comments then move onto the new customer's default project, and that project is the one stored on the report. Editing a report and choosing another customer does the same.

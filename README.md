@@ -21,16 +21,19 @@ Qt 6.12, with Widgets, Sql, and Network. On Linux, DBus is used when Qt6 DBus is
 
 ```bash
 cmake -S . -B build -DCMAKE_PREFIX_PATH="$HOME/Qt/6.12.1/gcc_64"
+# aarch64 kit: $HOME/Qt/6.12.1/gcc_arm64
 cmake --build build
 ./build/ergotime
 ```
 
 Use the same version on Windows (`msvc*_64`), macOS (`macos`), and Android. This tree pins Qt **6.12.1**. It does not download Qt.
 
-If CMake is not installed, `make` builds with `pkg-config` against `$HOME/Qt/6.12.1/gcc_64` (override `QT_PREFIX` and `CXX`). Output is `build/ergotime`. Linux desktop Qt 6.12.1 can be installed with:
+If CMake is not installed, `make` builds with `pkg-config` against `$HOME/Qt/6.12.1/gcc_64` on x86_64 (override `QT_PREFIX` and `CXX`). Output is `build/ergotime`. Linux desktop Qt 6.12.1 can be installed with:
 
 ```bash
 aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
+# aarch64:
+# aqt install-qt linux_arm64 desktop 6.12.1 linux_gcc_arm64 -O "$HOME/Qt" --archives qtbase icu
 ```
 
 The `icu` archive is required. That kit is linked against ICU 73 (`libicu*.so.73`), which is not part of `qtbase`.
@@ -47,6 +50,8 @@ make static              # rebuild the binary once the static Qt exists
 ```
 
 `make release-static-container` is the same build with the version taken from `project()` in `CMakeLists.txt` and no git suffix, so the binary uses `~/.ergotime2`. The checkout does not have to be the `vX.Y.Z` tag. `ERGOTIME_RELEASE=1` (or `ERGOTIME_RELEASE=release`) does that for any target, including `make static-container`.
+
+`make static-container-aarch64` cross-compiles the Linux aarch64 static binary from x86_64 (`gcc-aarch64-linux-gnu` and an aarch64 Fedora sysroot). Qt is installed to `$HOME/Qt/static/6.12.1-aarch64` so it does not replace the x86_64 prefix. Host `moc` comes from the x86_64 static kit. The named copy is `build/ergotime-linux-aarch64`. On an aarch64 host, `make static-container` builds natively.
 
 `ldd build/ergotime-static` should list system libraries only. The static Qt build includes the Wayland platform plugin as well as XCB, so a Wayland session does not have to fall back to XWayland.
 
@@ -77,13 +82,14 @@ The binary is `build/ergotime`. Idle time stays at zero on macOS.
 
 ## CI
 
-GitHub Actions (`.github/workflows/build.yml`) builds the three static binaries on every push to `main` and on pull requests:
+GitHub Actions (`.github/workflows/build.yml`) builds the static binaries on every push to `main` and on pull requests:
 
-| Artifact                     | Runner                         |
-| ---------------------------- | ------------------------------ |
-| `ergotime-linux-amd64`       | Ubuntu, Fedora container       |
-| `ergotime-windows-amd64.exe` | Ubuntu, MinGW cross-compile    |
-| `ergotime-macos-aarch64`     | `macos-latest` (Apple Silicon) |
+| Artifact                     | Runner                                    |
+| ---------------------------- | ----------------------------------------- |
+| `ergotime-linux-amd64`       | Ubuntu x86_64, Fedora container           |
+| `ergotime-linux-aarch64`     | Ubuntu arm64 (`ubuntu-24.04-arm`), Fedora |
+| `ergotime-windows-amd64.exe` | Ubuntu, MinGW cross-compile               |
+| `ergotime-macos-aarch64`     | `macos-latest` (Apple Silicon)            |
 
 A tag `v*` also publishes those files on a GitHub release. The first run compiles Qt from source and takes a long time. Later runs reuse the cached static prefix.
 

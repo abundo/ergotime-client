@@ -19,8 +19,20 @@ env:
 
 jobs:
   linux:
-    name: linux amd64 static
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            asset: ergotime-linux-amd64
+            arch: amd64
+            qt_cache: linux
+          - runner: ubuntu-24.04-arm
+            asset: ergotime-linux-aarch64
+            arch: aarch64
+            qt_cache: linux-aarch64
+    name: linux ${{ matrix.arch }} static
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +43,7 @@ jobs:
           path: |
             ${{ github.workspace }}/.qt-cache/static/${{ env.QT_VERSION }}
             ${{ github.workspace }}/.qt-cache/src/qtbase-everywhere-src-${{ env.QT_VERSION }}.tar.xz
-          key: qt-static-linux-${{ env.QT_VERSION }}-${{ hashFiles('scripts/install-qt-static.sh', 'docker/Dockerfile.static') }}
+          key: qt-static-${{ matrix.qt_cache }}-${{ env.QT_VERSION }}-${{ hashFiles('scripts/install-qt-static.sh', 'docker/Dockerfile.static') }}
 
       - name: Build static binary
         env:
@@ -40,7 +52,7 @@ jobs:
         run: ./scripts/container-build-static.sh
 
       - name: Name the release binary
-        run: mv build/ergotime-static build/ergotime-linux-amd64
+        run: mv build/ergotime-static build/${{ matrix.asset }}
 
       - name: Require a release version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -48,8 +60,8 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ergotime-linux-amd64
-          path: build/ergotime-linux-amd64
+          name: ${{ matrix.asset }}
+          path: build/${{ matrix.asset }}
           if-no-files-found: error
 
   windows:
@@ -157,12 +169,14 @@ jobs:
           sums="${RUNNER_TEMP}/SHA256SUMS"
           : > "$sums"
           ( cd dist/ergotime-linux-amd64 && sha256sum ergotime-linux-amd64 ) >> "$sums"
+          ( cd dist/ergotime-linux-aarch64 && sha256sum ergotime-linux-aarch64 ) >> "$sums"
           ( cd dist/ergotime-windows-amd64 && sha256sum ergotime-windows-amd64.exe ) >> "$sums"
           ( cd dist/ergotime-macos-aarch64 && sha256sum ergotime-macos-aarch64 ) >> "$sums"
           notes="${RUNNER_TEMP}/release-notes.md"
           ./scripts/changelog-notes.sh "${GITHUB_REF_NAME}" > "$notes"
           gh release create "${GITHUB_REF_NAME}" \
             dist/ergotime-linux-amd64/ergotime-linux-amd64 \
+            dist/ergotime-linux-aarch64/ergotime-linux-aarch64 \
             dist/ergotime-windows-amd64/ergotime-windows-amd64.exe \
             dist/ergotime-macos-aarch64/ergotime-macos-aarch64 \
             "$sums" \

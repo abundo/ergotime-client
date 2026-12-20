@@ -112,7 +112,7 @@ if(ERGOTIME_STATIC OR _qtcore_type STREQUAL "STATIC_LIBRARY")
         VERBATIM)
 endif()
 
-# The linux_gcc_64 kit links ICU from the same prefix (aqt archive "icu").
+# The linux_gcc_64 / linux_gcc_arm64 kits link ICU from the same prefix (aqt archive "icu").
 if(UNIX AND NOT APPLE AND NOT ERGOTIME_STATIC)
     get_target_property(_qtcore Qt6::Core IMPORTED_LOCATION)
     if(NOT _qtcore)

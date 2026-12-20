@@ -6,6 +6,9 @@
 #   ./scripts/container-build-static.sh install-qt
 #   ./scripts/container-build-static.sh build
 #
+# Native aarch64 (CI ubuntu-24.04-arm, or an ARM host) uses this same script.
+# On x86_64, Linux aarch64 is a cross-compile: make static-container-aarch64
+#
 # CONTAINER_ENGINE=podman|docker   (podman is preferred)
 # QT_VERSION=6.12.1  QT_ROOT=$HOME/Qt  JOBS=N
 
@@ -16,7 +19,8 @@ ACTION="${1:-all}"
 QT_VERSION="${QT_VERSION:-6.12.1}"
 QT_ROOT="${QT_ROOT:-$HOME/Qt}"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
-IMAGE="${IMAGE:-localhost/ergotime-cpp-static:${QT_VERSION}}"
+HOST_ARCH="$(uname -m)"
+IMAGE="${IMAGE:-localhost/ergotime-cpp-static:${QT_VERSION}-${HOST_ARCH}}"
 DOCKERFILE="$ROOT/docker/Dockerfile.static"
 
 detect_engine() {
@@ -53,6 +57,7 @@ echo "==> container static build"
 echo "    engine : $ENGINE"
 echo "    action : $ACTION"
 echo "    Qt     : $QT_VERSION"
+echo "    arch   : $HOST_ARCH"
 echo "    prefix : $QT_ROOT/static/$QT_VERSION"
 echo "    jobs   : $JOBS"
 

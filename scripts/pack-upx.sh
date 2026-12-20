@@ -30,6 +30,13 @@ case "$desc" in
     echo "pack-upx: leaving Mach-O unpacked; UPX does not support this binary"
     exit 0
     ;;
+  *"ARM aarch64"*|*"aarch64"*)
+    stripper="${AARCH64_STRIP:-aarch64-linux-gnu-strip}"
+    if ! command -v "$stripper" >/dev/null 2>&1; then
+      stripper=strip
+    fi
+    "$stripper" --strip-unneeded "$bin"
+    ;;
   *)
     strip --strip-unneeded "$bin"
     ;;

@@ -19,6 +19,8 @@ Install the Linux desktop kit (the `icu` archive is required):
 
 ```bash
 aqt install-qt linux desktop 6.12.1 linux_gcc_64 -O "$HOME/Qt" --archives qtbase icu
+# aarch64:
+# aqt install-qt linux_arm64 desktop 6.12.1 linux_gcc_arm64 -O "$HOME/Qt" --archives qtbase icu
 ```
 
 A static binary needs a qtbase built with SQLite bundled. On this machine that
@@ -27,6 +29,9 @@ build runs in Podman or Docker, which supplies CMake and the X11 headers:
 ```bash
 make static-container
 ```
+
+`make static-container-aarch64` cross-compiles the Linux aarch64 static
+binary from x86_64. Qt goes in `$HOME/Qt/static/6.12.1-aarch64`.
 
 The Windows `.exe` is a MinGW cross-compile from the same kind of container
 (`make static-windows-container`). It uses the desktop kit's host tools when
@@ -44,7 +49,8 @@ cmake --build build
 ```
 
 Without CMake, `make` writes `build/ergotime` against
-`$HOME/Qt/6.12.1/gcc_64`. Override `QT_PREFIX` and `CXX`.
+`$HOME/Qt/6.12.1/gcc_64` on x86_64, or `gcc_arm64` on aarch64.
+Override `QT_PREFIX` and `CXX`.
 
 ```bash
 make

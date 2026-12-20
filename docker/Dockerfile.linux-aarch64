@@ -1,0 +1,92 @@
+# Cross toolchain for a static Linux aarch64 build of the C++ client.
+# Host moc/rcc/uic come from the x86_64 static Qt prefix.
+# The aarch64 sysroot is unpacked from RPMs (dnf --installroot tries to
+# write filesystem.aarch64 onto the x86_64 container /lib64).
+FROM docker.io/library/fedora:44
+
+RUN dnf install -y -q --setopt=install_weak_deps=False \
+        cmake \
+        ninja-build \
+        gcc-c++ \
+        gcc-c++-aarch64-linux-gnu \
+        binutils-aarch64-linux-gnu \
+        perl \
+        python3 \
+        curl \
+        ca-certificates \
+        xz \
+        tar \
+        git \
+        make \
+        pkgconf-pkg-config \
+        which \
+        binutils \
+        upx \
+        cpio \
+        file \
+        wayland-devel \
+        wayland-protocols-devel \
+        glib2 \
+        pcre2 \
+        pcre2-utf16 \
+        zlib \
+    && dnf clean all
+
+RUN mkdir -p /rpms /sysroot \
+    && dnf --forcearch=aarch64 download --resolve --alldeps --destdir=/rpms \
+        glibc-devel \
+        libstdc++-devel \
+        libstdc++-static \
+        openssl-devel \
+        libX11-devel \
+        libXext-devel \
+        libxkbcommon-devel \
+        libxkbcommon-x11-devel \
+        fontconfig-devel \
+        freetype-devel \
+        libxcb-devel \
+        xcb-util-devel \
+        xcb-util-image-devel \
+        xcb-util-keysyms-devel \
+        xcb-util-renderutil-devel \
+        xcb-util-wm-devel \
+        xcb-util-cursor-devel \
+        libXrender-devel \
+        libXi-devel \
+        libXcursor-devel \
+        libXfixes-devel \
+        libXrandr-devel \
+        mesa-libGL-devel \
+        mesa-libEGL-devel \
+        dbus-devel \
+        glib2-devel \
+        pcre2-devel \
+        libpng-devel \
+        zlib-devel \
+        harfbuzz-devel \
+        brotli-devel \
+        wayland-devel \
+        wayland-protocols-devel \
+        libatomic \
+    && cd /sysroot \
+    && for r in /rpms/*.rpm; do rpm2cpio "$r" | cpio -idmu --quiet; done \
+    && rm -rf /rpms \
+    && if [ ! -e /sysroot/lib64 ] && [ -d /sysroot/usr/lib64 ]; then ln -s usr/lib64 /sysroot/lib64; fi \
+    && if [ ! -e /sysroot/lib ] && [ -d /sysroot/usr/lib ]; then ln -s usr/lib /sysroot/lib; fi \
+    && if [ ! -e /sysroot/usr/lib64/libc.so.6 ]; then echo "error: aarch64 sysroot missing libc" >&2; exit 1; fi \
+    && ln -sfn libatomic.so.1 /sysroot/usr/lib64/libatomic.so \
+    && mkdir -p /usr/aarch64-linux-gnu/include \
+    && ln -sfn /sysroot/usr/include/c++ /usr/aarch64-linux-gnu/include/c++ \
+    && ln -sfn aarch64-redhat-linux /sysroot/usr/include/c++/16/aarch64-linux-gnu \
+    && GCCLIB=/usr/lib/gcc/aarch64-linux-gnu/16 \
+    && RHLIB=/sysroot/usr/lib/gcc/aarch64-redhat-linux/16 \
+    && for f in libstdc++.a libstdc++.so libstdc++exp.a libstdc++fs.a; do \
+         [ -e "$RHLIB/$f" ] && ln -sfn "$RHLIB/$f" "$GCCLIB/$f"; \
+       done \
+    && printf 'INPUT(-latomic)\n' > "$GCCLIB/libatomic_asneeded.so"
+
+# The Fedora aarch64 cross gcc is a newlib toolchain: its limits.h sets
+# MB_LEN_MAX to 1 and does not include glibc. Glibc needs 16.
+COPY aarch64-gcc-limits.h /usr/lib/gcc/aarch64-linux-gnu/16/include/limits.h
+
+WORKDIR /src

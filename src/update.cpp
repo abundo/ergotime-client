@@ -92,6 +92,9 @@ QString releaseAssetName() {
   if (arch == QLatin1String("x86_64")) {
     return QStringLiteral("ergotime-linux-amd64");
   }
+  if (arch == QLatin1String("arm64") || arch == QLatin1String("aarch64")) {
+    return QStringLiteral("ergotime-linux-aarch64");
+  }
 #else
   Q_UNUSED(arch);
 #endif
