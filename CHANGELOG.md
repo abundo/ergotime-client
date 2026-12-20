@@ -6,9 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-20
+
 ### Added
 
 - Static Linux aarch64 release builds. GitHub Actions produces `ergotime-linux-aarch64` next to the amd64 Linux binary. Help → Check for updates installs that file on aarch64 Linux. `make static-container-aarch64` cross-compiles it from x86_64.
+- Help → Check for updates looks up the latest GitHub release. A release build does this on startup. A development build does not. The new file is installed only when it matches the release `SHA256SUMS`, and only if this copy can replace its own executable. Restart to update saves the running report and starts the new binary.
 
 ### Changed
 
@@ -17,17 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Ver
 - `make release-static-container` stamps the version from `CMakeLists.txt` with no git suffix, so the binary uses `~/.ergotime2` without moving the git tag. `ERGOTIME_RELEASE=1` or `ERGOTIME_RELEASE=release` does the same for the other build targets.
 - Not now leaves a report conflict flagged. A later sync does not push that row and does not replace it, including when the server still has an earlier stop. Use this under a column is what resolves it.
 
-## [1.2.1] - 2026-12-09
-
-### Added
-
-- Help → Check for updates looks up the latest GitHub release. A release build does this on startup. A development build does not. The new file is installed only when it matches the release `SHA256SUMS`, and only if this copy can replace its own executable. Restart to update saves the running report and starts the new binary.
-
 ### Fixed
 
 - Changing the customer of a running report moves that time onto the new customer. The server was keeping the interval on the customer it started on, and the client treated the change as a conflict. Choosing the customer in the main window does this as well. The edit dialog does too. The move is sent even when the comment is rewritten onto the new customer's projects.
 - A second start that uses the same data directory stops and says ErgoTime is already running. Closing the window into the tray still holds that lock. A crash does not.
-- When this computer and the server disagree on a report, a dialog shows both intervals. Keep this computer sends the local one. Use the server replaces the local one. Not now leaves the row flagged. The repair walk does not replace a flagged row before that choice. A dialog is not shown when the server still has an earlier minute of the same report.
 - Saving a report no longer writes an older server sequence over a newer one, and it does not clear a conflict. A running report was being flagged again every minute after a successful sync.
 - A longer stop, or a comment typed after the last accepted minute, is sent again. The client had written the old sequence back over the one the server returned, so the server kept that earlier minute and answered 409. The local stop and comment are stored with the sequence the server has now, including a row already flagged. The server's later stop is still a conflict.
 
